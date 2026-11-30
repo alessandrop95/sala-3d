@@ -63,3 +63,11 @@ Ogni finestra può avere una tenda nera (Sala → Finestre e portone, oppure "Te
 ## Luci (vista di sera)
 
 Pulsante Giorno / Sera sotto le viste. Di sera la sala è illuminata dagli oggetti della categoria Luci LED (strisce, barre a sospensione, chōchin, applique, andon, plafoniera): ogni attrezzo ha `light()` con punti `[x, y, z, intensità, raggio, filtro]`. Intensità (0–200%) e temperatura (2200–6500 K) si regolano con i cursori; le luci vicine si fondono finché sono al massimo 16 (limite dello shader). Tutto questo è una preferenza del dispositivo, non della sala.
+
+## Realismo (grafica realistica)
+
+- **Texture fotografiche** dei materiali (Poly Haven, CC0) in `tex/`: tatami, gomma, legno, intonaco, cemento, pelle, tessuto. Ogni file è un livello del motore (R = variazione del colore scelto, G = rilievo, B = ruvidità), preparato con `tools/make_tex.py`. Si caricano dopo le trame generate; se una foto manca resta quella generata.
+- **Ombre di contatto (SSAO)**: passata di sola profondità, occlusione a metà risoluzione con sfocatura che rispetta i bordi, applicata alla luce ambiente (spenta sui telefoni).
+- **Bagliore (bloom)** di luci, LED e finestre, più forte di sera, e una leggera vignettatura; la scena è disegnata in un buffer con antialiasing 4×.
+- **Riflessi della sala**: cubemap 128 px ripresa dal centro della stanza dopo ogni modifica, proiettata sulla scatola della stanza, per metallo e superfici lucide.
+- **Pavimento**: piastrelle di tatami, gomma e legno con lo spigolo smussato, fughe sottili e tono leggermente diverso pezzo per pezzo.

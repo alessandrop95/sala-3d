@@ -7,7 +7,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const snap = v => Math.round(v * 20) / 20;
   /* versione del programma: deve coincidere con version.json e con i ?v= in index.html */
-  const APP_VER = '2026-11-26q';
+  const APP_VER = '2026-11-30a';
   const CFG = Object.assign({ url: '', anon: '' }, window.SALA_CFG || {});
   const ROOM_RE = /^[a-z0-9]{10,40}$/;
   const newId = () => Math.floor(Math.random() * 9e15) + 1;
@@ -170,6 +170,7 @@
   }
   function restore(str) {
     const p = typeof str === 'string' ? JSON.parse(str) : str;
+    envWanted();
     if (!p || !p.room) throw new Error('File non valido');
     S.custom = (p.custom || []).filter(c => c && c.id && c.name).map(c => ({
       id: String(c.id), name: String(c.name).slice(0, 40), w: clamp(+c.w || 1, 0.05, 10), d: clamp(+c.d || 1, 0.05, 10), h: clamp(+c.h || 1, 0.01, 6),
@@ -354,7 +355,7 @@
     return cached;
   }
   function changed() {
-    net.dirty = true; net.chg++; dirty = true; ovDirty = true;
+    net.dirty = true; net.chg++; dirty = true; ovDirty = true; envWanted();
     updateSelbar(); if (S.tab === 'list') renderList(); if (S.tab === 'floor') renderFloorInfo();
     clearTimeout(saveT); saveT = setTimeout(saveCache, 400);
     if (net.ready) kick(450);
@@ -601,16 +602,36 @@
     R.roof = buildRoof();
     eng.setShadowBounds([0, 0, 0], [r.W, max(r.hLow, r.hHigh), r.D]);
   }
+  /* lastra con lo spigolo superiore smussato (tatami e gomma veri hanno i bordi arrotondati) */
+  function bevelSlab(mb, x0, z0, x1, z1, h, bev, col, o) {
+    mb._mat(col, o); mb._euler([0, 0, 0], null);
+    const b = min(bev, h * 0.45, (x1 - x0) / 4, (z1 - z0) / 4), ym = h - b;
+    const O = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], T = [[x0 + b, z0 + b], [x1 - b, z0 + b], [x1 - b, z1 - b], [x0 + b, z1 - b]];
+    const N = [[0, -1], [1, 0], [0, 1], [-1, 0]];   // normali dei quattro lati (verso fuori)
+    const q = (p, n) => { for (const k of [0, 1, 2, 0, 2, 3]) mb._v(p[k][0], p[k][1], p[k][2], n[0], n[1], n[2]); };
+    q([[T[0][0], h, T[0][1]], [T[3][0], h, T[3][1]], [T[2][0], h, T[2][1]], [T[1][0], h, T[1][1]]], [0, 1, 0]);
+    for (let k = 0; k < 4; k++) {
+      const k2 = (k + 1) % 4, n = N[k], nc = V3.norm([n[0], 1, n[1]]);
+      if (b > 0) q([[T[k][0], h, T[k][1]], [T[k2][0], h, T[k2][1]], [O[k2][0], ym, O[k2][1]], [O[k][0], ym, O[k][1]]], nc);
+      q([[O[k][0], ym, O[k][1]], [O[k2][0], ym, O[k2][1]], [O[k2][0], 0, O[k2][1]], [O[k][0], 0, O[k][1]]], [n[0], 0, n[1]]);
+    }
+  }
+  const TILE_LOOK = { 2: { gap: 0.0018, bev: 0.008, var: 0.035 }, 3: { gap: 0.001, bev: 0.0035, var: 0.05 }, 1: { gap: 0.002, bev: 0.002, var: 0.06 } };
   function buildFloor() {
     eng.free(R.floor);
-    const mb = new MB(), W = S.room.W, D = S.room.D, g = 0.004;
+    const mb = new MB(), W = S.room.W, D = S.room.D;
     for (let j = 0; j < S.nz; j++) for (let i = 0; i < S.nx; i++) {
       const f = FLOOR_BY.get(S.cells[j * S.nx + i]) || FLOORS[0];
       if (!f || !f.th) continue;
       const x0 = i, x1 = min(i + 1, W), z0 = j, z1 = min(j + 1, D);
       if (x1 - x0 < 0.02 || z1 - z0 < 0.02) continue;
-      mb.box((x0 + x1) / 2, 0.001, (z0 + z1) / 2, x1 - x0, 0.002, z1 - z0, shade(f.col, 0.45), { m: f.m || 0 });
-      mb.box((x0 + x1) / 2, f.th / 2, (z0 + z1) / 2, x1 - x0 - 2 * g, f.th, z1 - z0 - 2 * g, f.col, { m: f.m || 0 });
+      const look = TILE_LOOK[f.m], g = look ? look.gap : 0.004;
+      mb.box((x0 + x1) / 2, 0.001, (z0 + z1) / 2, x1 - x0, 0.002, z1 - z0, shade(f.col, 0.35), { m: f.m || 0 });
+      if (look) {
+        // ogni pezzo con un tono appena diverso, come nei pavimenti veri (lotti di colore, usura)
+        const hsh = ((i * 73856093) ^ (j * 19349663)) >>> 0, v = ((hsh % 1000) / 1000 - 0.5) * 2 * look.var;
+        bevelSlab(mb, x0 + g, z0 + g, x1 - g, z1 - g, f.th, look.bev, shade(f.col, 1 + v), { m: f.m || 0 });
+      } else mb.box((x0 + x1) / 2, f.th / 2, (z0 + z1) / 2, x1 - x0 - 2 * g, f.th, z1 - z0 - 2 * g, f.col, { m: f.m || 0 });
     }
     R.floor = eng.mesh(mb); floorDirty = false;
   }
@@ -783,6 +804,7 @@
   function saveLeds() { try { localStorage.setItem('sala3d.leds', JSON.stringify(leds)); } catch (_) { } }
   function setLightMode(m) {
     lightMode = m; try { localStorage.setItem('sala3d.light', m); } catch (_) { }
+    envWanted();
     document.body.classList.toggle('night', m === 'night');
     $('#light-ctl').hidden = m !== 'night'; renderLedCtl();
     const b = $('#btn-light'); b.innerHTML = m === 'night' ? '<span aria-hidden="true">☾</span> Sera' : '<span aria-hidden="true">☀</span> Giorno';
@@ -870,16 +892,31 @@
     measDraws(dr);
     return dr;
   }
-  function draw() {
-    const c = camMats();
-    const draws = buildDraws(c.eye);
-    const night = lightMode === 'night';
-    if (night) {
+  function setupLighting() {
+    if (lightMode === 'night') {
       // luce di rimbalzo calda proporzionale alla potenza dei LED nella sala
       const sum = sceneLights.reduce((a, l) => [a[0] + l.c[0], a[1] + l.c[1], a[2] + l.c[2]], [0, 0, 0]), k = 0.2 / max(20, S.room.W * S.room.D) * 6;
       eng.setLighting({ sun: [0.05, 0.06, 0.1], skyUp: [0.03 + sum[0] * k * 0.8, 0.035 + sum[1] * k * 0.8, 0.055 + sum[2] * k * 0.8], skyDn: [0.02 + sum[0] * k, 0.02 + sum[1] * k, 0.025 + sum[2] * k], lights: mergedLights() });
     } else eng.setLighting({});
-    eng.render({ draws, view: c.view, proj: c.proj, eye: c.eye, clear: night ? NIGHT_BG : clearCol, shadows: true, decals, room: [S.room.W, S.room.D, 0, 0] });
+  }
+  /* riflessi: la sala ripresa dal centro dopo ogni modifica (con un attimo di ritardo, non durante i trascinamenti) */
+  let envAt = 0, envReq = false;
+  function envWanted() { envReq = true; envAt = performance.now(); }
+  function captureEnv() {
+    envReq = false;
+    if (!eng.fx) return;
+    const r = S.room, pos = [r.W / 2, 1.6, r.D / 2];
+    const dr = buildDraws(pos); setupLighting();
+    eng.captureEnv(pos, [[0, 0, 0], [r.W, max(r.hLow, r.hHigh), r.D]], () => ({ draws: dr, decals }), { clear: lightMode === 'night' ? NIGHT_BG : clearCol, room: [r.W, r.D, 0, 0] });
+    dirty = true;
+  }
+  function draw() {
+    const c = camMats();
+    const draws = buildDraws(c.eye);
+    const night = lightMode === 'night';
+    setupLighting();
+    eng.render({ draws, view: c.view, proj: c.proj, eye: c.eye, clear: night ? NIGHT_BG : clearCol, shadows: true, decals, room: [S.room.W, S.room.D, 0, 0],
+      post: true, bloom: night ? { thr: 0.6, k: 0.6, vig: 0.1 } : { thr: 0.82, k: 0.16, vig: 0.06 } });
     lastVP = M4.mul(c.proj, c.view);
     placeWallLabels(); placeMeasLabel();
   }
@@ -964,7 +1001,9 @@
     now = now || performance.now();
     if (walkActive()) walkTick(now); else walkIn.t = 0;
     if (curtainsMoving()) { curtainStep(min(0.1, curT ? (now - curT) / 1000 : 0.016)); curT = now; } else curT = 0;
-    if (anim) animStep(now); if (dirty) { dirty = false; draw(); } requestAnimationFrame(frame);
+    if (anim) animStep(now);
+    if (envReq && now - envAt > 700 && !anim && !act && !walkActive()) captureEnv();
+    if (dirty) { dirty = false; draw(); } requestAnimationFrame(frame);
   }
   function resize() {
     const dpr = min(window.devicePixelRatio || 1, 2), w = max(1, round(stage.clientWidth * dpr)), h = max(1, round(stage.clientHeight * dpr));
@@ -1707,8 +1746,8 @@
   $('#btn-meas').addEventListener('click', () => setMeasure(!meas.on));
   $('#btn-edit').addEventListener('click', () => setEditing(!editing));
   $('#btn-light').addEventListener('click', () => setLightMode(lightMode === 'night' ? 'day' : 'night'));
-  $('#lc-int').addEventListener('input', e => { leds.int = clamp(+e.target.value / 100, 0, 2); renderLedCtl(); saveLeds(); dirty = true; });
-  $('#lc-k').addEventListener('input', e => { leds.K = clamp(+e.target.value, 2200, 6500); renderLedCtl(); saveLeds(); dirty = true; });
+  $('#lc-int').addEventListener('input', e => { leds.int = clamp(+e.target.value / 100, 0, 2); renderLedCtl(); saveLeds(); dirty = true; envWanted(); });
+  $('#lc-k').addEventListener('input', e => { leds.K = clamp(+e.target.value, 2200, 6500); renderLedCtl(); saveLeds(); dirty = true; envWanted(); });
   $('#lc-hide').addEventListener('click', () => { const c = $('#light-ctl'); c.classList.toggle('mini'); $('#lc-hide').textContent = c.classList.contains('mini') ? 'Regola le luci' : 'Nascondi'; });
   {
     const pad = $('#walkpad');
@@ -1925,7 +1964,14 @@
   setView('orbit');
   requestAnimationFrame(frame);
   $('[data-m="gfx"]').textContent = gfx === 'hq' ? 'Grafica semplice (dispositivi lenti)' : 'Grafica realistica';
-  eng.buildDetail(() => { dirty = true; thumbs.clear(); renderCatalog(); });
+  /* foto vere dei materiali (Poly Haven, CC0): livello del materiale -> file, metri per ripetizione, colore, rilievo */
+  const PHOTO_TEX = {
+    [MAT.WOOD]: ['legno', 1.0, 0.3], [MAT.TATAMI]: ['tatami', 0.65, 0.45], [MAT.RUBBER]: ['gomma', 2.0, 0.3], [MAT.CONCRETE]: ['cemento', 3.0, 0.3],
+    [MAT.PLASTER]: ['intonaco', 2.0, 0.35], [MAT.LEATHER]: ['pelle', 0.3, 0.35], [MAT.PAPER]: ['tessuto', 0.27, 0.3],
+  };
+  const photos = {};
+  for (const [l, [f, sc, bu]] of Object.entries(PHOTO_TEX)) photos[l] = { url: `tex/${f}.jpg?v=${APP_VER}`, sc, am: 1, bu };
+  eng.buildDetail(() => { dirty = true; envWanted(); thumbs.clear(); renderCatalog(); }, photos);
   if (!CFG.url) { setNet(false); toast('Server non configurato: la sala resta solo su questo dispositivo.', 7000); }
   else {
     if (!loaded && !isNew) $('#veil').hidden = false;              // link ricevuto: si aspetta la sala vera prima di toccare
@@ -1940,5 +1986,5 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
     if (CFG.refresh) fetch(CFG.refresh, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.url && j.anon && (j.url !== CFG.url || j.anon !== CFG.anon)) { CFG.url = j.url; CFG.anon = j.anon; net.next = 0; } }).catch(() => { });
   }
-  window.__sala = { S, cam, net, av, placeOnWall, setView, setTab, addItem, select, draw, snapshot, px(x, y, z) { const q = M4.tp(getVP(), [x, y, z]), rc = canvas.getBoundingClientRect(); return [rc.left + (q[0] * 0.5 + 0.5) * rc.width, rc.top + (0.5 - q[1] * 0.5) * rc.height]; } };
+  window.__sala = { S, cam, net, av, placeOnWall, eng, setView, setTab, addItem, select, draw, snapshot, px(x, y, z) { const q = M4.tp(getVP(), [x, y, z]), rc = canvas.getBoundingClientRect(); return [rc.left + (q[0] * 0.5 + 0.5) * rc.width, rc.top + (0.5 - q[1] * 0.5) * rc.height]; } };
 })();
