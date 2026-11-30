@@ -106,7 +106,7 @@ const KARATEKA = (() => {
       L: leg(ph), R: leg(ph + Math.PI),
       armL: -0.36 * w * s, armR: 0.36 * w * s,
       elbL: 0.22 + 0.32 * w * sw(-s), elbR: 0.22 + 0.32 * w * sw(s),
-      lean: 0.05 * Math.min(1, w),
+      lean: 0.05 * Math.min(1, w), w,
     };
   }
 
@@ -138,5 +138,160 @@ const KARATEKA = (() => {
     b.frame(null);
   }
 
-  return { parts, pose, matrices, buildStatic, STRIDE: 1.42 };
+  /* ===== karateka vero: modello con ossa (skin) guidato dalla stessa camminata =====
+     Le ossa si riconoscono dai nomi (Mixamo, Character Creator, Blender, 3ds Max…). Tutto avviene nello spazio
+     della mesh: il riposo di ogni osso è l'inversa della sua matrice di bind, le rotazioni si danno nel telaio del
+     corpo (sinistra, su, avanti) e si sommano lungo la catena, così non contano gli assi interni delle singole ossa. */
+  const R3 = {
+    I: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    aa(ax, a) {
+      const [x, y, z] = V3.norm(ax), c = Math.cos(a), s = Math.sin(a), t = 1 - c;
+      return [t * x * x + c, t * x * y + s * z, t * x * z - s * y, t * x * y - s * z, t * y * y + c, t * y * z + s * x, t * x * z + s * y, t * y * z - s * x, t * z * z + c];
+    },
+    mul(a, b) {
+      const o = new Array(9);
+      for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
+      return o;
+    },
+    ap(m, v) { return [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]]; },
+    arc(a, b) {   // rotazione più corta che porta la direzione a sulla direzione b
+      const u = V3.norm(a), v = V3.norm(b), d = Math.max(-1, Math.min(1, V3.dot(u, v)));
+      if (d > 0.99999) return R3.I.slice();
+      let ax = V3.cross(u, v);
+      if (V3.len(ax) < 1e-6) ax = Math.abs(u[0]) < 0.9 ? V3.cross(u, [1, 0, 0]) : V3.cross(u, [0, 1, 0]);
+      return R3.aa(ax, Math.acos(d));
+    },
+  };
+  const ROLES = [
+    ['hips', /^(hips?|pelvis)$/], ['head', /^head$/], ['neck', /neck/],
+    ['thigh', /(up_?leg|thigh|upper_?leg)$/], ['shin', /((^|[^p])leg|calf|shin|lower_?leg|knee)$/], ['foot', /(foot|ankle)$/], ['toe', /toe(base|s)?$/],
+    ['clav', /(shoulder|clavicle|collar)$/], ['uarm', /((^|[^e])arm|upper_?arm|shldr)$/], ['farm', /(fore_?arm|lower_?arm|elbow)$/], ['hand', /(hand|wrist)$/],
+  ];
+  function boneInfo(raw) {
+    let n = raw.replace(/^.*[:|]/, '').replace(/[_.](\d+|end)$/i, '').replace(/^(mixamorig\d*|cc_base_|def[-_]|bip0?1[ _]?|b_|bone_)/i, '');
+    let side = '';
+    const low = n.toLowerCase();
+    if (/left/.test(low) || /(^|[_.\s])l([_.\s]|$)/.test(low) || /^l[A-Z]/.test(n)) side = 'L';
+    else if (/right/.test(low) || /(^|[_.\s])r([_.\s]|$)/.test(low) || /^r[A-Z]/.test(n)) side = 'R';
+    const core = low.replace(/left|right/g, '').replace(/(^|[_.\s])[lr]([_.\s]|$)/g, '$1').replace(/^[lr](?=[a-z])/, n.match(/^[lr][A-Z]/) ? '' : '$&').replace(/[\s_.]+/g, '_').replace(/^_|_$/g, '');
+    if (/twist|roll|share|end|nub|top/.test(core)) return { side, role: '' };
+    const r = ROLES.find(([, re]) => re.test(core));
+    return { side, role: r ? r[0] : '' };
+  }
+  function makeRig(skel) {
+    const sk = skel.skins[0], J = sk.joints, nj = J.length, nodes = skel.nodes;
+    const jointOf = new Map(J.map((ni, j) => [ni, j]));
+    const B = J.map((_, j) => M4.invert(sk.ibm.subarray(j * 16, j * 16 + 16)));
+    const par = J.map(ni => { let p = nodes[ni].parent; while (p >= 0 && !jointOf.has(p)) p = nodes[p].parent; return p >= 0 ? jointOf.get(p) : -1; });
+    const order = [], seen = new Set(), visit = j => { if (seen.has(j)) return; seen.add(j); if (par[j] >= 0) visit(par[j]); order.push(j); };
+    for (let j = 0; j < nj; j++) visit(j);
+    const L = J.map((_, j) => par[j] >= 0 ? M4.mul(M4.invert(B[par[j]]), B[j]) : B[j]);
+    const pos = j => [B[j][12], B[j][13], B[j][14]];
+    const info = J.map(ni => boneInfo(nodes[ni].name));
+    const pick = (role, side) => { const c = []; info.forEach((b, j) => { if (b.role === role && b.side === (side || '')) c.push(j); }); return c; };
+    const depth = j => { let d = 0; for (let p = par[j]; p >= 0; p = par[p]) d++; return d; };
+    const first = (role, side) => pick(role, side).sort((a, b) => depth(a) - depth(b))[0];
+    const bone = { hips: first('hips'), head: first('head') };
+    for (const sd of ['L', 'R']) for (const r of ['thigh', 'shin', 'foot', 'toe', 'clav', 'uarm', 'farm', 'hand']) bone[r + sd] = first(r, sd);
+    const need = ['hips', 'head', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'uarmL', 'uarmR', 'farmL', 'farmR'];
+    const miss = need.filter(k => bone[k] == null);
+    if (miss.length) throw new Error('Ossa non riconosciute: ' + miss.join(', '));
+    // catena della schiena: dalle anche alla testa
+    const chain = []; for (let p = par[bone.head]; p >= 0 && p !== bone.hips; p = par[p]) chain.unshift(p);
+    const necks = chain.filter(j => info[j].role === 'neck'), spine = chain.filter(j => info[j].role !== 'neck');
+    // telaio del corpo nello spazio della mesh
+    const Xl = V3.norm(V3.sub(pos(bone.thighL), pos(bone.thighR)));
+    let Yu = V3.sub(pos(bone.head), pos(bone.hips)); Yu = V3.norm(V3.sub(Yu, V3.mul(Xl, V3.dot(Yu, Xl))));
+    const Zf = V3.cross(Xl, Yu);
+    const legLen = V3.len(V3.sub(pos(bone.thighL), pos(bone.shinL))) + V3.len(V3.sub(pos(bone.shinL), pos(bone.footL)));
+    const dirOf = (a, b) => V3.norm(V3.sub(pos(b), pos(a)));
+    // braccia: dalla posa a T (o ad A) a penzoloni lungo i fianchi
+    const armDown = {}, elbAx = {};
+    for (const sd of ['L', 'R']) {
+      armDown[sd] = R3.arc(dirOf(bone['uarm' + sd], bone['farm' + sd]), V3.mul(Yu, -1));
+      elbAx[sd] = V3.cross(dirOf(bone['farm' + sd], bone['hand' + sd] != null ? bone['hand' + sd] : bone['farm' + sd]), Zf);
+      if (V3.len(elbAx[sd]) < 1e-4) elbAx[sd] = Xl;
+    }
+    // gambe: nella posa di riposo possono essere divaricate; camminando vanno sotto le anche
+    const legAx = {}, legAng = {};
+    for (const sd of ['L', 'R']) {
+      const d0 = dirOf(bone['thigh' + sd], bone['foot' + sd]), down = V3.mul(Yu, -1);
+      const fr = V3.norm(V3.sub(d0, V3.mul(Zf, V3.dot(d0, Zf))));   // solo l'apertura laterale
+      let ax = V3.cross(fr, down); const s = V3.len(ax);
+      legAx[sd] = s > 1e-5 ? V3.mul(ax, 1 / s) : Zf; legAng[sd] = Math.asin(Math.min(1, s));
+    }
+    // dita: un po' piegate (mano rilassata). Si piegano verso il palmo: con il braccio giù il palmo guarda la coscia
+    const fingers = [];
+    for (const sd of ['L', 'R']) {
+      const h = bone['hand' + sd]; if (h == null) continue;
+      const hd = dirOf(bone['farm' + sd], h);
+      J.forEach((ni, j) => {
+        if (j === h) return;
+        let p = par[j], under = false; while (p >= 0) { if (p === h) { under = true; break; } p = par[p]; }
+        if (!under || /end|nub/i.test(nodes[ni].name)) return;
+        const thumb = /thumb/i.test(nodes[ni].name);
+        fingers.push({ j, sd, thumb, ax: V3.cross(hd, V3.mul(Yu, -1)) });
+      });
+    }
+    const A = R3, X = Xl, Y = Yu, Z = Zf;
+    const mats = new Float32Array(16 * nj), W = new Array(nj), D = new Array(nj);
+    let unit = legLen / 0.87;   // provvisorio: gamba di circa 87 cm
+    const rig = {
+      bone, unit, mats, Xl, Yu, Zf,
+      /* P: posa della camminata (KARATEKA.pose); t: secondi (respiro) */
+      pose(P, t) {
+        const rel = new Map(), u = rig.unit, br = Math.sin((t || 0) * 1.7) * 0.012;
+        rel.set(bone.hips, A.mul(A.aa(Y, -P.pYaw), A.aa(Z, -P.roll)));
+        const n = Math.max(1, spine.length);
+        spine.forEach((j, i) => rel.set(j, A.mul(A.mul(A.aa(Y, -P.tYaw / n), A.aa(X, P.lean / n + (i === n - 1 ? -br : br * 0.5))), A.aa(Z, P.roll * 1.4 / n))));
+        const hd = [...necks, bone.head];
+        hd.forEach(j => rel.set(j, A.mul(A.aa(Y, (P.pYaw + P.tYaw) * 0.8 / hd.length), A.aa(X, -P.lean * 0.8 / hd.length))));
+        for (const sd of ['L', 'R']) {
+          const lg = P[sd], arm = sd === 'L' ? P.armL : P.armR, elb = sd === 'L' ? P.elbL : P.elbR, out = sd === 'L' ? 1 : -1;
+          const add = legAng[sd] * (0.55 + 0.45 * Math.min(1, P.w || 0));
+          rel.set(bone['thigh' + sd], A.mul(A.mul(A.aa(Z, P.roll), A.aa(X, -lg.hip)), A.aa(legAx[sd], add)));
+          rel.set(bone['shin' + sd], A.aa(X, lg.knee));
+          rel.set(bone['foot' + sd], A.mul(A.aa(X, -lg.ank), A.aa(legAx[sd], -add)));
+          // braccio: giù lungo il fianco, un po' staccato, e oscillazione; l'avambraccio si piega in avanti
+          const ua = A.mul(A.mul(A.aa(Z, out * 0.16), A.aa(X, -arm)), armDown[sd]);
+          rel.set(bone['uarm' + sd], { abs: ua });
+          rel.set(bone['farm' + sd], { abs: A.mul(ua, A.aa(elbAx[sd], elb)) });
+        }
+        for (const f of fingers) rel.set(f.j, A.aa(f.ax, f.thumb ? 0.1 : 0.22));
+        // D = rotazione accumulata lungo la catena, nel telaio del corpo; le braccia ({abs}) rispetto al busto
+        const off = V3.add(V3.mul(X, -P.sway * u), V3.mul(Y, P.bob * u));
+        let torso = rel.get(bone.hips);
+        for (const j of spine) torso = A.mul(torso, rel.get(j));
+        for (const j of order) {
+          const p = par[j], Dp = p >= 0 ? D[p] : A.I, r = rel.get(j);
+          D[j] = !r ? Dp : r.abs ? A.mul(torso, r.abs) : A.mul(Dp, r);
+          const b = B[j], R = D[j];
+          // parte 3x3 di B (con la sua scala) ruotata da R; posizione dalla catena dei genitori
+          const c0 = A.ap(R, [b[0], b[1], b[2]]), c1 = A.ap(R, [b[4], b[5], b[6]]), c2 = A.ap(R, [b[8], b[9], b[10]]);
+          let t3;
+          if (p >= 0) t3 = M4.tp(W[p], [L[j][12], L[j][13], L[j][14]]);
+          else t3 = V3.add([b[12], b[13], b[14]], off);
+          W[j] = new Float32Array([c0[0], c0[1], c0[2], 0, c1[0], c1[1], c1[2], 0, c2[0], c2[1], c2[2], 0, t3[0], t3[1], t3[2], 1]);
+          mats.set(M4.mul(W[j], sk.ibm.subarray(j * 16, j * 16 + 16)), j * 16);
+        }
+        return mats;
+      },
+      /* da spazio della mesh a metri: fronte +Z, su +Y, piedi a terra, bacino sull'origine */
+      fitFrom(list, height) {   // list: array di vertici (8 numeri per vertice) già in posa
+        const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        for (const verts of list) for (let i = 0; i < verts.length; i += 8) {
+          const v = [verts[i], verts[i + 1], verts[i + 2]], q = [V3.dot(v, X), V3.dot(v, Y), V3.dot(v, Z)];
+          for (let c = 0; c < 3; c++) { if (q[c] < lo[c]) lo[c] = q[c]; if (q[c] > hi[c]) hi[c] = q[c]; }
+        }
+        rig.unit = (hi[1] - lo[1]) / height;
+        const hp = pos(bone.hips), s = 1 / rig.unit, cx = V3.dot(hp, X), cz = V3.dot(hp, Z);
+        rig.fit = new Float32Array([X[0] * s, Y[0] * s, Z[0] * s, 0, X[1] * s, Y[1] * s, Z[1] * s, 0, X[2] * s, Y[2] * s, Z[2] * s, 0, -cx * s, -lo[1] * s, -cz * s, 1]);
+        rig.size = [(hi[0] - lo[0]) * s, height, (hi[2] - lo[2]) * s];
+        return rig.fit;
+      },
+    };
+    return rig;
+  }
+
+  return { parts, pose, matrices, buildStatic, makeRig, boneInfo, STRIDE: 1.42 };
 })();

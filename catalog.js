@@ -216,7 +216,15 @@ const CATALOG = [
     },
   },
   {
-    k: 'benchadj', name: 'Panca regolabile', cat: 'pesi', w: 0.65, d: 1.4, h: 1.0,
+    k: 'benchpress', name: 'Panca piana con supporti e bilanciere', cat: 'pesi', w: 1.4, d: 1.95, h: 1.45, model: 'models/panca-distensioni.glb',
+    build(b) {
+      b.box(0, 0.405, 0.2, 0.3, 0.09, 1.2, PAD); b.box(0, 0.33, 0.2, 0.07, 0.06, 1.0, K, G3);
+      for (const sx of [-1, 1]) { b.box(sx * 0.4, 0.62, -0.55, 0.06, 1.24, 0.06, K, G3); b.box(sx * 0.4, 0.03, -0.55, 0.06, 0.06, 0.7, K, G3); }
+      barbell(b, 1.2, -0.5, 1);
+    },
+  },
+  {
+    k: 'benchadj', name: 'Panca regolabile', cat: 'pesi', w: 0.65, d: 1.4, h: 1.1, model: 'models/panca-inclinata.glb',
     build(b) {
       b.box(0, 0.44, 0.42, 0.3, 0.08, 0.36, PAD);
       b.box(0, 0.7, -0.2, 0.3, 0.08, 0.92, PAD, { r: [-0.72, 0, 0] });
@@ -296,7 +304,7 @@ const CATALOG = [
     },
   },
   {
-    k: 'tapis', name: 'Tapis roulant', cat: 'cardio', w: 0.85, d: 1.9, h: 1.45,
+    k: 'tapis', name: 'Tapis roulant', cat: 'cardio', w: 0.85, d: 1.9, h: 1.4, model: 'models/tapis-roulant.glb',
     build(b) {
       b.box(0, 0.12, 0.1, 0.8, 0.14, 1.7, '#2a2c30'); b.box(0, 0.195, 0.1, 0.56, 0.012, 1.55, '#111214');
       b.box(0, 0.15, -0.82, 0.82, 0.3, 0.26, '#3a3d42');
@@ -326,6 +334,16 @@ const CATALOG = [
     build(b) { b.cyl(0, 0.25, 0, 0.31, 0.5, '#1f2023', { r2: 0.24, seg: 22 }); b.cyl(0, 0.56, 0, 0.1, 0.14, '#1f2023'); b.cyl(0, 1.18, 0, 0.16, 1.14, '#b0352c', { seg: 20 }); },
   },
   {
+    k: 'mookjong', name: 'Mook jong (uomo di legno)', cat: 'marziali', w: 1.0, d: 1.0, h: 1.6, model: 'models/mook-jong.glb',
+    build(b) {
+      b.cyl(0, 0.95, 0, 0.11, 1.2, '#7a4b2a', { seg: 16 });
+      for (const y of [1.25, 1.1]) for (const s of [-1, 1]) b.beam([0, y, 0.08], [s * 0.12, y + 0.05, 0.5], 0.04, 0.04, '#6b3f22');
+      b.beam([0, 0.75, 0.08], [0, 0.78, 0.45], 0.04, 0.04, '#6b3f22');
+      for (const s of [-1, 1]) { b.box(s * 0.45, 0.9, -0.15, 0.06, 1.0, 0.06, WDK); b.box(s * 0.45, 0.03, 0, 0.08, 0.06, 0.9, WDK); }
+      b.box(0, 1.35, -0.15, 0.96, 0.06, 0.06, WDK); b.box(0, 0.5, -0.15, 0.96, 0.06, 0.06, WDK);
+    },
+  },
+  {
     k: 'makiwara', name: 'Makiwara', cat: 'marziali', w: 0.4, d: 0.5, h: 1.4,
     build(b) {
       b.box(0, 0.015, 0, 0.4, 0.03, 0.5, '#8a6a42'); b.box(0, 0.1, -0.05, 0.14, 0.16, 0.14, '#8a6a42');
@@ -335,7 +353,7 @@ const CATALOG = [
     },
   },
   {
-    k: 'manichino', name: 'Manichino da colpi', cat: 'marziali', w: 0.6, d: 0.6, h: 1.8,
+    k: 'manichino', name: 'Manichino da colpi (tipo BOB)', cat: 'marziali', w: 0.6, d: 0.6, h: 1.75, model: 'models/manichino-bob.glb',
     build(b) {
       b.cyl(0, 0.3, 0, 0.3, 0.6, '#1f2023', { r2: 0.22, seg: 22 }); b.cyl(0, 0.8, 0, 0.07, 0.45, '#1f2023');
       b.sph(0, 1.22, 0, 0.24, '#c99a7a', { s: [1, 1.25, 0.62] }); b.cyl(0, 1.55, 0, 0.06, 0.1, '#c99a7a');
@@ -365,7 +383,7 @@ const CATALOG = [
     },
   },
   {
-    k: 'persona', name: 'Karateka 175 cm (scala)', cat: 'arredo', w: 0.52, d: 0.3, h: 1.75,
+    k: 'persona', name: 'Karateka 175 cm (scala)', cat: 'arredo', w: 0.52, d: 0.3, h: 1.75, model: 'models/karateka.glb',
     build(b) { KARATEKA.buildStatic(b); },
   },
 
@@ -456,7 +474,15 @@ const CATALOG = [
     },
   },
   {
-    k: 'taiko', name: 'Tamburo taiko', cat: 'giappone', w: 0.75, d: 0.6, h: 1.15,
+    k: 'bonsairoccia', name: 'Bonsai su roccia', cat: 'giappone', w: 0.58, d: 0.6, h: 0.7, model: 'models/bonsai.glb',
+    build(b) {
+      b.sph(0, 0.06, 0, 0.26, '#6f6a62', { s: [1, 0.35, 0.9], g: 0.2 });
+      b.tube([0, 0.1, 0], [-0.06, 0.32, 0], 0.035, '#5c4430'); b.tube([-0.06, 0.32, 0], [0.08, 0.5, 0.02], 0.028, '#5c4430');
+      b.sph(0.12, 0.56, 0, 0.14, '#3d6b35', { s: [1.3, 0.45, 1] }); b.sph(-0.12, 0.45, 0.03, 0.13, '#46793c', { s: [1.3, 0.45, 1] });
+    },
+  },
+  {
+    k: 'taiko', name: 'Tamburo taiko', cat: 'giappone', w: 0.75, d: 0.6, h: 1.05, model: 'models/taiko.glb', modelYaw: Math.PI / 2,
     build(b) {
       b.cyl(0, 0.78, 0, 0.3, 0.5, '#7a3a22', { axis: 'z', seg: 24 });
       b.cyl(0, 0.78, 0, 0.302, 0.42, '#8e472b', { axis: 'z', seg: 24 });
@@ -473,6 +499,26 @@ const CATALOG = [
       b.box(0, 0.06, 0.04, 0.92, 0.04, 0.22, WDK);
       for (let i = 0; i < 6; i++) b.cyl(-0.38 + i * 0.075, 0.9, -0.06, 0.013, 1.68, WL, { seg: 8 });
       for (let i = 0; i < 4; i++) { const x = 0.1 + i * 0.09; b.beam([x, 0.08, 0.06], [x - 0.02, 1.05, -0.07], 0.03, 0.022, '#b98d55'); b.box(x - 0.01, 0.75, -0.02, 0.06, 0.012, 0.05, '#2a2a2a', { r: [0.13, 0, 0] }); }
+    },
+  },
+  {
+    k: 'katanakake3', name: 'Katanakake (porta katana)', cat: 'giappone', w: 0.56, d: 0.4, h: 0.55, model: 'models/katanakake.glb',
+    build(b) {
+      for (const sx of [-1, 1]) { b.box(sx * 0.2, 0.28, 0, 0.05, 0.5, 0.05, '#6e1a14'); b.box(sx * 0.2, 0.02, 0, 0.08, 0.04, 0.36, '#6e1a14'); }
+      for (let i = 0; i < 3; i++) b.cyl(0, 0.18 + i * 0.13, 0.03, 0.016, 0.9, '#151515', { axis: 'x' });
+    },
+  },
+  {
+    k: 'byobuoro', name: 'Byōbu dorato a sei ante (crisantemi)', cat: 'giappone', w: 3.7, d: 0.2, h: 1.7, model: 'models/byobu-oro.glb',
+    build(b) {
+      const n = 6, pw = 0.62;
+      for (let i = 0; i < n; i++) { const x = -1.55 + i * pw, a = i % 2 ? -0.3 : 0.3; b.box(x, 0.85, 0, pw * 0.98, 1.66, 0.025, '#c9a85a', { r: [0, a, 0], g: 0.4 }); }
+    },
+  },
+  {
+    k: 'paravento', name: 'Paravento dipinto (sakura)', cat: 'giappone', w: 1.6, d: 0.5, h: 1.8, model: 'models/paravento-sakura.glb', modelYaw: -Math.PI / 2,
+    build(b) {
+      for (let i = 0; i < 4; i++) { const x = -0.6 + i * 0.4, a = i % 2 ? -0.5 : 0.5; b.box(x, 0.9, 0, 0.4, 1.76, 0.03, '#e8d8d0', { r: [0, a, 0] }); }
     },
   },
   /* ---------- servizi e arredo ---------- */
@@ -510,7 +556,7 @@ const CATALOG = [
     },
   },
   {
-    k: 'estintore', name: 'Estintore', cat: 'arredo', w: 0.22, d: 0.2, h: 0.65, wall: true, elev: 0.25,
+    k: 'estintore', name: 'Estintore', cat: 'arredo', w: 0.22, d: 0.2, h: 0.65, wall: true, elev: 0.25, model: 'models/estintore.glb',
     build(b) {
       b.box(0, 0.35, -0.095, 0.08, 0.1, 0.01, '#2a2c30');
       b.cyl(0, 0.27, 0.0, 0.085, 0.52, '#c4271f', { g: 0.5 }); b.sph(0, 0.53, 0, 0.085, '#c4271f', { s: [1, 0.4, 1], g: 0.5 });

@@ -609,7 +609,7 @@ class Engine {
     this.lighting = { sun: sun || DAY.sun, skyUp: skyUp || DAY.skyUp, skyDn: skyDn || DAY.skyDn, n: ls.length, lp, lc };
   }
   render({ draws, view, proj, eye, clear, shadows, decals, room, post, target, reuseShadow, bloom }) {
-    const gl = this.gl, usePost = !!(post && this.fx && !target);
+    const gl = this.gl, usePost = !!(post && this.fx && (!target || target.post));
     if (shadows && !reuseShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFbo);
       gl.viewport(0, 0, this.SM, this.SM); gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -625,8 +625,9 @@ class Engine {
     let rt = null;
     this._aoActive = false; this._vpw = target ? target.w : this.canvas.width; this._vph = target ? target.h : this.canvas.height;
     if (usePost) {
-      rt = this._targets(this.canvas.width, this.canvas.height);
-      if (this.ssaoOn) { this._ssao(rt, draws, M4.mul(proj, view), proj); this._aoActive = true; }
+      const ssao = this.ssaoOn || !!(target && target.ssao);
+      rt = this._targets(this._vpw, this._vph, { ssao, levels: (bloom && bloom.levels) || 5 });
+      if (ssao) { this._ssao(rt, draws, M4.mul(proj, view), proj); this._aoActive = true; }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? rt.ms : target ? target.fbo : null);
     gl.viewport(0, 0, this._vpw, this._vph);
@@ -677,7 +678,7 @@ class Engine {
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.bindVertexArray(null);
-    if (usePost) this._finish(rt, bloom || { thr: 0.85, k: 0.2 });
+    if (usePost) this._finish(rt, bloom || { thr: 0.85, k: 0.2 }, target);
   }
 }
 
@@ -767,7 +768,7 @@ Engine.prototype.loadGLB = async function (buf) {
   if ((json.extensionsRequired || []).length) throw new Error('Estensioni non supportate: ' + json.extensionsRequired.join(', '));
   const view = i => { const bv = json.bufferViews[i]; return { data: bin, off: bv.byteOffset || 0, len: bv.byteLength, stride: bv.byteStride || 0 }; };
   const COMP = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] };
-  const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
   const acc = i => {
     const a = json.accessors[i], v = view(a.bufferView), [T, bytes] = COMP[a.componentType], nc = NC[a.type];
     const out = new Float32Array(a.count * nc), stride = v.stride || bytes * nc, base = v.off + (a.byteOffset || 0);
@@ -801,19 +802,36 @@ Engine.prototype.loadGLB = async function (buf) {
     return p;
   };
   const prims = [], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  // scheletro: nodi con genitore e trasformazione di riposo, ossa delle skin con le matrici inverse di bind
+  const nodes = json.nodes.map((nd, i) => ({ i, name: nd.name || '', parent: -1, local: nd.matrix ? new Float32Array(nd.matrix) : m4FromTRS(nd.translation, nd.rotation, nd.scale), world: null }));
+  json.nodes.forEach((nd, i) => (nd.children || []).forEach(c => { nodes[c].parent = i; }));
+  const skins = (json.skins || []).map(sk => ({ joints: sk.joints.slice(), ibm: sk.inverseBindMatrices != null ? acc(sk.inverseBindMatrices) : (() => { const a = new Float32Array(16 * sk.joints.length); for (let j = 0; j < sk.joints.length; j++) a.set(M4.compose(0, 0, 0, 0), j * 16); return a; })() }));
   const walk = async (ni, parent) => {
     const nd = json.nodes[ni];
-    const local = nd.matrix ? new Float32Array(nd.matrix) : m4FromTRS(nd.translation, nd.rotation, nd.scale);
-    const world = M4.mul(parent, local);
+    const local = nodes[ni].local;
+    const world = M4.mul(parent, local); nodes[ni].world = world;
     if (nd.mesh != null) for (const pr of json.meshes[nd.mesh].primitives) {
       if (pr.mode != null && pr.mode !== 4) continue;
       const P = acc(pr.attributes.POSITION), n = P.length / 3;
-      const N = pr.attributes.NORMAL != null ? acc(pr.attributes.NORMAL) : null, UV = pr.attributes.TEXCOORD_0 != null ? acc(pr.attributes.TEXCOORD_0) : null;
+      let N = pr.attributes.NORMAL != null ? acc(pr.attributes.NORMAL) : null;
+      const UV = pr.attributes.TEXCOORD_0 != null ? acc(pr.attributes.TEXCOORD_0) : null;
       const I = pr.indices != null ? acc(pr.indices) : null;
-      const nm = normalMat(world);
+      // con le ossa: i vertici restano nello spazio di bind (il nodo della mesh non conta), la posa la danno le ossa
+      const skinned = nd.skin != null && skins[nd.skin] && pr.attributes.JOINTS_0 != null && pr.attributes.WEIGHTS_0 != null;
+      if (skinned && !N) {   // normali morbide calcolate dai triangoli
+        N = new Float32Array(n * 3);
+        const tri = I ? I.length : n;
+        for (let t = 0; t + 2 < tri; t += 3) {
+          const a = I ? I[t] : t, b = I ? I[t + 1] : t + 1, c = I ? I[t + 2] : t + 2;
+          const fn = V3.cross(V3.sub([P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]]), V3.sub([P[c * 3], P[c * 3 + 1], P[c * 3 + 2]], [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]]));
+          for (const v of [a, b, c]) { N[v * 3] += fn[0]; N[v * 3 + 1] += fn[1]; N[v * 3 + 2] += fn[2]; }
+        }
+      }
+      const xf = skinned ? M4.compose(0, 0, 0, 0) : world;
+      const nm = normalMat(xf);
       const vb = new Float32Array(n * 8);
       for (let k = 0; k < n; k++) {
-        const p = M4.tp(world, [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
+        const p = M4.tp(xf, [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
         for (let c = 0; c < 3; c++) { mn[c] = min(mn[c], p[c]); mx[c] = max(mx[c], p[c]); }
         let nx = 0, ny = 1, nz = 0;
         if (N) { const a = N[k * 3], b = N[k * 3 + 1], c = N[k * 3 + 2]; nx = nm[0] * a + nm[3] * b + nm[6] * c; ny = nm[1] * a + nm[4] * b + nm[7] * c; nz = nm[2] * a + nm[5] * b + nm[8] * c; const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
@@ -830,8 +848,19 @@ Engine.prototype.loadGLB = async function (buf) {
         }
         verts = flat; idx = null;
       }
+      let sk = null;
+      if (skinned) {
+        const J = acc(pr.attributes.JOINTS_0), Wt = acc(pr.attributes.WEIGHTS_0), nj = skins[nd.skin].joints.length;
+        const Ji = new Uint16Array(n * 4);
+        for (let k = 0; k < n; k++) {
+          let sum = 0;
+          for (let q = 0; q < 4; q++) { const j = Math.round(J[k * 4 + q]); if (j >= nj || !(Wt[k * 4 + q] > 0)) Wt[k * 4 + q] = 0; else Ji[k * 4 + q] = j; sum += Wt[k * 4 + q]; }
+          for (let q = 0; q < 4; q++) Wt[k * 4 + q] = sum > 0 ? Wt[k * 4 + q] / sum : (q === 0 ? 1 : 0);
+        }
+        sk = { skin: nd.skin, P: P.slice(), N: vb.filter((_, i) => i % 8 >= 3 && i % 8 < 6), J: Ji, W: Wt, out: verts.slice() };
+      }
       const vao = gl.createVertexArray(), vbo = gl.createBuffer();
-      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, verts, sk ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
       gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
@@ -844,7 +873,7 @@ Engine.prototype.loadGLB = async function (buf) {
       gl.bindVertexArray(null);
       const ma = pr.material != null ? json.materials[pr.material] : {}, pb = ma.pbrMetallicRoughness || {};
       prims.push({
-        vao, vbo, ib, itype, count,
+        vao, vbo, ib, itype, count, sk,
         baseF: pb.baseColorFactor || [1, 1, 1, 1], mrf: [pb.metallicFactor == null ? 1 : pb.metallicFactor, pb.roughnessFactor == null ? 1 : pb.roughnessFactor, ma.normalTexture ? (ma.normalTexture.scale || 1) : 1],
         cut: ma.alphaMode === 'MASK' ? (ma.alphaCutoff == null ? 0.5 : ma.alphaCutoff) : (ma.alphaMode === 'BLEND' ? 0.5 : -1),
         base: await tex(pb.baseColorTexture && pb.baseColorTexture.index, true),
@@ -857,7 +886,51 @@ Engine.prototype.loadGLB = async function (buf) {
   };
   const sc = json.scenes[json.scene || 0], I4 = M4.compose(0, 0, 0, 0);
   for (const r of sc.nodes) await walk(r, I4);
-  return { prims, min: mn, max: mx };
+  const out = { prims, min: mn, max: mx };
+  if (prims.some(p => p.sk)) out.skel = { nodes, skins };
+  return out;
+};
+/* pelle sulle ossa (sulla CPU): mats = matrici finali delle ossa della skin 0 (mondo × inversa di bind), 16 numeri per osso */
+Engine.prototype.skinModel = function (mdl, mats) {
+  const gl = this.gl;
+  for (const p of mdl.prims) {
+    const k = p.sk; if (!k) continue;
+    const P = k.P, N = k.N, J = k.J, W = k.W, out = k.out, n = P.length / 3;
+    for (let v = 0; v < n; v++) {
+      const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2], a = N[v * 3], b = N[v * 3 + 1], c = N[v * 3 + 2];
+      let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0;
+      for (let q = 0; q < 4; q++) {
+        const w = W[v * 4 + q]; if (w === 0) continue;
+        const o = J[v * 4 + q] * 16;
+        px += w * (mats[o] * x + mats[o + 4] * y + mats[o + 8] * z + mats[o + 12]);
+        py += w * (mats[o + 1] * x + mats[o + 5] * y + mats[o + 9] * z + mats[o + 13]);
+        pz += w * (mats[o + 2] * x + mats[o + 6] * y + mats[o + 10] * z + mats[o + 14]);
+        nx += w * (mats[o] * a + mats[o + 4] * b + mats[o + 8] * c);
+        ny += w * (mats[o + 1] * a + mats[o + 5] * b + mats[o + 9] * c);
+        nz += w * (mats[o + 2] * a + mats[o + 6] * b + mats[o + 10] * c);
+      }
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1, o8 = v * 8;
+      out[o8] = px; out[o8 + 1] = py; out[o8 + 2] = pz; out[o8 + 3] = nx / l; out[o8 + 4] = ny / l; out[o8 + 5] = nz / l;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, p.vbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+};
+/* copia di un modello con le ossa: geometria propria (per pose diverse), texture e indici in comune */
+Engine.prototype.cloneSkinned = function (mdl) {
+  const gl = this.gl;
+  const prims = mdl.prims.map(p => {
+    if (!p.sk) return Object.assign({}, p, { shared: true });
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer(), sk = Object.assign({}, p.sk, { out: p.sk.out.slice() });
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, sk.out, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    if (p.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, p.ib);
+    gl.bindVertexArray(null);
+    return Object.assign({}, p, { vao, vbo, sk, sharedIb: true });
+  });
+  return Object.assign({}, mdl, { prims });
 };
 
 Engine.prototype._drawModel = function (mdl, shadowPass) {
@@ -899,7 +972,7 @@ Engine.prototype.texturedModel = function (verts, base, rough) {
 };
 Engine.prototype.freeModel = function (mdl) {
   if (!mdl) return;
-  for (const p of mdl.prims) { this.gl.deleteVertexArray(p.vao); this.gl.deleteBuffer(p.vbo); if (p.ib) this.gl.deleteBuffer(p.ib); }
+  for (const p of mdl.prims) { if (p.shared) continue; this.gl.deleteVertexArray(p.vao); this.gl.deleteBuffer(p.vbo); if (p.ib && !p.sharedIb) this.gl.deleteBuffer(p.ib); }
 };
 
 /* ================= effetti di immagine: ombre di contatto (SSAO), bagliore (bloom), riflessi della sala ================= */
@@ -1035,11 +1108,11 @@ Engine.prototype._fbo = function (color, depth) {
   return f;
 };
 /* bersagli di disegno alla misura della tela (rifatti quando cambia) */
-Engine.prototype._targets = function (w, h) {
-  const gl = this.gl;
-  if (this.rt && this.rt.w === w && this.rt.h === h) return this.rt;
+Engine.prototype._targets = function (w, h, o) {
+  const gl = this.gl, ssao = !!(o && o.ssao), levels = (o && o.levels) || 5, key = w + 'x' + h + (ssao ? 'a' : '') + levels;
+  if (this.rt && this.rt.key === key) return this.rt;
   if (this.rt) this._freeTargets();
-  const rt = { w, h, tex: [], fbo: [], rb: [] };
+  const rt = { w, h, key, tex: [], fbo: [], rb: [] };
   const T = (...a) => { const t = this._tex(...a); rt.tex.push(t); return t; }, F = (c, d) => { const f = this._fbo(c, d); rt.fbo.push(f); return f; };
   // scena con antialiasing (multisample) e la sua copia risolta
   rt.ms = gl.createFramebuffer(); rt.fbo.push(rt.ms);
@@ -1053,15 +1126,15 @@ Engine.prototype._targets = function (w, h) {
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rbD);
   rt.col = T(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR); rt.colF = F(rt.col);
   // profondità per le ombre di contatto
-  if (this.ssaoOn) {
+  if (ssao) {
     rt.z = T(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST); rt.zF = F(null, rt.z);
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1); rt.hw = hw; rt.hh = hh;
     rt.ao = T(hw, hh, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.LINEAR); rt.aoF = F(rt.ao);
     rt.ao2 = T(hw, hh, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.LINEAR); rt.ao2F = F(rt.ao2);
   }
-  // catena del bagliore: 1/2, 1/4, 1/8, 1/16, 1/32
+  // catena del bagliore: 1/2, 1/4, 1/8, 1/16, 1/32 (più livelli nelle foto grandi, così l'alone resta della stessa misura)
   rt.bl = [];
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= levels; i++) {
     const bw = Math.max(1, w >> i), bh = Math.max(1, h >> i), t = T(bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
     rt.bl.push({ w: bw, h: bh, t, f: F(t) });
   }
@@ -1107,7 +1180,7 @@ Engine.prototype._ssao = function (rt, draws, VP, proj) {
   gl.enable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE0);
 };
 /* bagliore e immagine finale sulla tela */
-Engine.prototype._finish = function (rt, bloom) {
+Engine.prototype._finish = function (rt, bloom, target) {
   const gl = this.gl;
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.colF);
   gl.blitFramebuffer(0, 0, rt.w, rt.h, 0, 0, rt.w, rt.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -1126,7 +1199,7 @@ Engine.prototype._finish = function (rt, bloom) {
   }
   gl.disable(gl.BLEND);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, B[0].t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rt.col);
-  this._pass(this.fx.comp, null, this.canvas.width, this.canvas.height, u => {
+  this._pass(this.fx.comp, target ? target.fbo : null, target ? target.w : this.canvas.width, target ? target.h : this.canvas.height, u => {
     gl.uniform1i(u.uCol, 0); gl.uniform1i(u.uBloom, 1); gl.uniform1f(u.uBloomK, bloom.k); gl.uniform1f(u.uVig, bloom.vig == null ? 0.06 : bloom.vig);
   });
   gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null);
@@ -1156,4 +1229,44 @@ Engine.prototype.captureEnv = function (pos, box, drawsFor, opts) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   this.envOn = 1; this.envPos = pos.slice(); this.box = box;
   return was;
+};
+
+/* foto in alta risoluzione: la vista disegnata fuori schermo alla misura chiesta, con gli effetti; restituisce i pixel (dal basso in alto) */
+Engine.prototype.maxPhotoSize = function () {
+  const gl = this.gl, v = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  return Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE), v[0], v[1]);
+};
+Engine.prototype.photo = function (w, h, opts) {
+  const gl = this.gl, made = { tex: [], fbo: [], rb: [] };
+  const free = () => { made.tex.forEach(t => gl.deleteTexture(t)); made.fbo.forEach(f => gl.deleteFramebuffer(f)); made.rb.forEach(r => gl.deleteRenderbuffer(r)); };
+  try {
+    while (gl.getError() !== gl.NO_ERROR) { /* errori vecchi */ }
+    const tex = this._tex(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST); made.tex.push(tex);
+    const fbo = this._fbo(tex); made.fbo.push(fbo);
+    if (this.fx) {
+      this.render(Object.assign({}, opts, { post: true, target: { fbo, w, h, post: true, ssao: true } }));
+    } else {
+      // grafica semplice: antialiasing con un bersaglio multisample, poi copia
+      const ms = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer(), n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+      made.fbo.push(ms); made.rb.push(c, d);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('memoria');
+      this.render(Object.assign({}, opts, { post: false, target: { fbo: ms, w, h } }));
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR) throw new Error('errore grafico ' + err);
+    return px;
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    free();
+    if (this.rt && this.rt.w === w && this.rt.h === h) this._freeTargets();   // libera subito la memoria della foto
+  }
 };

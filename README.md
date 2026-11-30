@@ -46,7 +46,7 @@ A ogni pubblicazione aggiorna la versione in tre punti uguali: `APP_VER` in `app
 
 ## Modelli 3D veri
 
-Alcuni attrezzi (squat rack, kettlebell, sacco) usano modelli GLB in `models/`, caricati solo con la grafica realistica; finché non sono pronti si vede la versione disegnata. Nel catalogo: `model` (percorso), `modelYaw` (rotazione per avere il fronte verso +Z), `modelBody` (altezza della parte che corrisponde all'attrezzo, il resto sopra sono catene) e `modelFit: 'box'` (adatta anche larghezza e profondità). Autori e licenze in `models/CREDITS.md`.
+Molti attrezzi e arredi (rack, kettlebell, sacco, panche, tapis roulant, manichino, mook jong, taiko, byōbu, paraventi, bonsai, estintore…) usano modelli GLB in `models/`, caricati solo con la grafica realistica; finché non sono pronti si vede la versione disegnata. Nel catalogo: `model` (percorso), `modelYaw` (rotazione per avere il fronte verso +Z), `modelBody` (altezza della parte che corrisponde all'attrezzo, il resto sopra sono catene) e `modelFit: 'box'` (adatta anche larghezza e profondità). Autori e licenze in `models/CREDITS.md`.
 
 ## Guardare o modificare
 
@@ -56,6 +56,8 @@ All'apertura la sala si può solo guardare (girare, zoomare, misurare, toccare u
 
 Nella vista Interno si guida un karateka (karategi bianco, cintura nera) visto alle spalle: W A S D o frecce per camminare (← → / Q E per girarsi, Maiuscolo per correre), pulsanti a schermo sui dispositivi touch, doppio tocco sul pavimento per farlo camminare fin lì. La figura è in `karateka.js`: parti articolate (bacino, busto, testa, braccia, gambe, piedi) e una camminata calcolata dalla fase del passo. La stessa figura, ferma, è l'attrezzo "Karateka 175 cm (scala)".
 
+Con la grafica realistica il karateka è un modello vero con scheletro (`models/karateka.glb`, ossa Mixamo). Il motore legge pelle e ossa del GLB (`JOINTS_0`, `WEIGHTS_0`, matrici inverse di bind) e calcola la pelle sul processore (`skinModel`), solo quando la posa cambia. `KARATEKA.makeRig` riconosce le ossa dai nomi (Mixamo, Character Creator, Blender, 3ds Max), lavora nello spazio della mesh e traduce la stessa camminata della figura disegnata in rotazioni nel telaio del corpo: bacino, schiena, collo, gambe (portate sotto le anche camminando), braccia lungo i fianchi con oscillazione e gomito, dita appena piegate. Le animazioni del file non si usano. Se le ossa non si riconoscono resta la figura disegnata.
+
 ## Tende
 
 Ogni finestra può avere una tenda nera (Sala → Finestre e portone, oppure "Tende nere a tutte le finestre"). La tenda va dal bastone sopra la finestra fino al davanzale; si apre e si chiude toccandola nella vista, anche senza Modifica, o da Menu → Apri / chiudi le tende. Nei dati è `cur: true` e `cl` (1 chiusa, 0 aperta) sull'apertura.
@@ -63,6 +65,10 @@ Ogni finestra può avere una tenda nera (Sala → Finestre e portone, oppure "Te
 ## Luci (vista di sera)
 
 Pulsante Giorno / Sera sotto le viste. Di sera la sala è illuminata dagli oggetti della categoria Luci LED (strisce, barre a sospensione, chōchin, applique, andon, plafoniera): ogni attrezzo ha `light()` con punti `[x, y, z, intensità, raggio, filtro]`. Intensità (0–200%) e temperatura (2200–6500 K) si regolano con i cursori; le luci vicine si fondono finché sono al massimo 16 (limite dello shader). Tutto questo è una preferenza del dispositivo, non della sala.
+
+## Foto in alta qualità
+
+Menu → Foto della sala in alta qualità: HD (lato lungo 1920 px) o 4K (3840 px), con le proporzioni dello schermo. La vista viene disegnata fuori schermo più grande del necessario (fino a 2×, entro 4096 px sui computer e 3072 sui telefoni), con ombre di contatto anche dove sullo schermo sono spente e più livelli di bagliore perché l'alone resti della stessa misura; poi viene rimpicciolita e salvata in JPEG (`Engine.photo`). Se manca memoria riprova più piccola. Sui telefoni si apre la condivisione, altrimenti scarica il file.
 
 ## Realismo (grafica realistica)
 

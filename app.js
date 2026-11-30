@@ -7,7 +7,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const snap = v => Math.round(v * 20) / 20;
   /* versione del programma: deve coincidere con version.json e con i ?v= in index.html */
-  const APP_VER = '2026-11-30a';
+  const APP_VER = '2026-11-30b';
   const CFG = Object.assign({ url: '', anon: '' }, window.SALA_CFG || {});
   const ROOM_RE = /^[a-z0-9]{10,40}$/;
   const newId = () => Math.floor(Math.random() * 9e15) + 1;
@@ -108,6 +108,19 @@
       e = { state: 'loading', mdl: null, fit: null };
       models.set(k, e);
       fetch(d.model).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(buf => eng.loadGLB(buf)).then(mdl => {
+        if (mdl.skel) {
+          // personaggio con le ossa: in piedi per il catalogo, una copia a parte che cammina nella vista Interno
+          const rig = KARATEKA.makeRig(mdl.skel);
+          eng.skinModel(mdl, rig.pose(KARATEKA.pose(0, 0)));
+          e.fit = rig.fitFrom(mdl.prims.filter(p => p.sk).map(p => p.sk.out), d.h);
+          d.w = round(rig.size[0] * 100) / 100; d.d = round(rig.size[2] * 100) / 100;
+          e.rig = rig; e.av = eng.cloneSkinned(mdl); e.avKey = ''; e.extraH = 0;
+          e.mdl = mdl; e.state = 'ready';
+          for (const it of S.items) if (it.k === k) clampItem(it);
+          thumbs.delete(k); dirty = true; ovDirty = true; updateSelbar();
+          clearTimeout(modelCatT); modelCatT = setTimeout(renderCatalog, 300);
+          return;
+        }
         const sx = mdl.max[0] - mdl.min[0], sy = mdl.max[1] - mdl.min[1], sz = mdl.max[2] - mdl.min[2];
         // modelBody: altezza (in unità del modello) della parte che corrisponde all'attrezzo; sopra ci sono catene/ganci
         const yaw = d.modelYaw || 0, swap = abs(sin(yaw)) > 0.5, body = d.modelBody || sy, s = d.h / (body || 1);
@@ -886,8 +899,12 @@
     }
     for (const [id, e] of decalTex) if (!live.has(id)) { eng.freeTex(e.tex); decalTex.delete(id); }
     if (walk) {
-      const root = M4.compose(cam.walk[0], 0, cam.walk[2], PI - cam.wyaw);
-      for (const [k, m] of KARATEKA.matrices(root, KARATEKA.pose(av.ph, av.w))) dr.push({ mesh: AV[k], m, cast: true });
+      const root = M4.compose(cam.walk[0], 0, cam.walk[2], PI - cam.wyaw), km = modelFor('persona');
+      if (km && km.rig) {   // karateka vero: la camminata muove lo scheletro (pelle ricalcolata solo quando la posa cambia)
+        const key = av.ph.toFixed(4) + ',' + av.w.toFixed(4);
+        if (km.avKey !== key) { km.avKey = key; eng.skinModel(km.av, km.rig.pose(KARATEKA.pose(av.ph, av.w))); }
+        dr.push({ model: km.av, m: M4.mul(root, km.fit), cast: true });
+      } else for (const [k, m] of KARATEKA.matrices(root, KARATEKA.pose(av.ph, av.w))) dr.push({ mesh: AV[k], m, cast: true });
     }
     measDraws(dr);
     return dr;
@@ -910,13 +927,14 @@
     eng.captureEnv(pos, [[0, 0, 0], [r.W, max(r.hLow, r.hHigh), r.D]], () => ({ draws: dr, decals }), { clear: lightMode === 'night' ? NIGHT_BG : clearCol, room: [r.W, r.D, 0, 0] });
     dirty = true;
   }
+  const bloomFor = night => night ? { thr: 0.6, k: 0.6, vig: 0.1 } : { thr: 0.82, k: 0.16, vig: 0.06 };
   function draw() {
     const c = camMats();
     const draws = buildDraws(c.eye);
     const night = lightMode === 'night';
     setupLighting();
     eng.render({ draws, view: c.view, proj: c.proj, eye: c.eye, clear: night ? NIGHT_BG : clearCol, shadows: true, decals, room: [S.room.W, S.room.D, 0, 0],
-      post: true, bloom: night ? { thr: 0.6, k: 0.6, vig: 0.1 } : { thr: 0.82, k: 0.16, vig: 0.06 } });
+      post: true, bloom: bloomFor(night) });
     lastVP = M4.mul(c.proj, c.view);
     placeWallLabels(); placeMeasLabel();
   }
@@ -1795,7 +1813,7 @@
     const b = e.target.closest('[data-m]'); if (!b) return; closeMenu();
     const m = b.dataset.m;
     if (m === 'gfx') { try { localStorage.setItem('sala3d.gfx', gfx === 'hq' ? 'low' : 'hq'); } catch (e) { /* senza archivio resta com'è */ } doUpdate(); return; }
-    if (m === 'share') shareLink(); else if (m === 'copy') copyRoom(); else if (m === 'export') exportFile(); else if (m === 'photo') savePhoto();
+    if (m === 'share') shareLink(); else if (m === 'copy') copyRoom(); else if (m === 'export') exportFile(); else if (m === 'photo') openPhoto();
     else if ((m === 'clear' || m === 'example' || m === 'import') && needEdit()) return;
     else if (m === 'import') openImport();
     else if (m === 'clear') { pushHist(); S.items = []; S.sel = null; changed(); toast('Sala svuotata. Con Annulla torni indietro.'); }
@@ -1884,13 +1902,14 @@
       <li><b>Posizione esatta</b> Seleziona un oggetto e tocca la riga delle distanze per scrivere le misure precise.</li>
       <li><b>Metro</b> Tocca Metro in alto e poi due punti del pavimento per misurare una distanza.</li>
       <li><b>Pavimento</b> Scegli un materiale e tocca o trascina sulle piastrelle da 1×1 m. In Pianta è più comodo.</li>
-      <li><b>Interno</b> Guidi un karateka e lo segui alle sue spalle. Dal computer cammini con W A S D o con le frecce (← → per girarti, Q ed E anche, Maiuscolo per andare più veloce). Dal telefono usa le frecce in basso a sinistra. Trascina per guardarti intorno; doppio tocco sul pavimento e ci va camminando.</li>
+      <li><b>Interno</b> Guidi un karateka (con la grafica realistica è un modello vero, che cammina muovendo tutto il corpo) e lo segui alle sue spalle. Dal computer cammini con W A S D o con le frecce (← → per girarti, Q ed E anche, Maiuscolo per andare più veloce). Dal telefono usa le frecce in basso a sinistra. Trascina per guardarti intorno; doppio tocco sul pavimento e ci va camminando.</li>
       <li><b>Insieme</b> Menu, Condividi: chi apre il link modifica questa stessa sala, senza account. Le modifiche arrivano in un paio di secondi.</li>
       <li><b>Tastiera</b> In modifica: R ruota, D duplica, Canc elimina, Ctrl+Z annulla.</li>
       <li><b>Giorno e sera</b> Il pulsante sotto 3D / Pianta / Interno passa dalla luce del sole alla sera, con la sala illuminata solo da LED e lanterne (categoria Luci LED negli Attrezzi). Di sera compaiono due cursori: intensità dei LED (0–200%) e colore della luce, da calda (2200 K) a fredda (6500 K). Vale solo sul tuo dispositivo.</li>
       <li><b>Tende</b> In Sala, sotto Finestre e portone, metti una tenda nera alle finestre che vuoi. Poi toccala nella vista per aprirla o chiuderla (anche senza Modifica), oppure Menu, Apri / chiudi le tende.</li>
+      <li><b>Foto</b> Menu, Foto della sala in alta qualità: salva la vista attuale in HD o in 4K, nitida e con luci, ombre e riflessi.</li>
       <li><b>Sala</b> Correggi dimensioni, finestre e portone (quelle iniziali sono stimate dalle foto) e scegli il colore di ogni parete.</li>
-      <li><b>Modelli 3D</b> Con la grafica realistica alcuni attrezzi e arredi usano modelli 3D veri presi da Sketchfab, con licenza CC BY 4.0. Autori: sousinho, carlaspalomo, plaggy, benchk, vulcanstrength, akio_illu, tboiston, AllQuad. <a href="https://github.com/alessandrop95/sala-3d/blob/main/models/CREDITS.md" target="_blank" rel="noopener">Titoli e link ai modelli</a>.</li></ul>
+      <li><b>Modelli 3D</b> Con la grafica realistica alcuni attrezzi e arredi usano modelli 3D veri presi da Sketchfab, con licenza CC BY 4.0. Autori: sousinho, carlaspalomo, plaggy, benchk, vulcanstrength, akio_illu, tboiston, AllQuad, carloakuma, EmanuelRestrepoVelez, duz_vr, aleksandarpaskas, Vermos, meicat, Don_Falcone, nebulousflynn, juyo, loichuet1, Bazsi1986. <a href="https://github.com/alessandrop95/sala-3d/blob/main/models/CREDITS.md" target="_blank" rel="noopener">Titoli e link ai modelli</a>.</li></ul>
       <div class="row"><button type="button" class="primary" data-close>Ho capito</button></div>`);
   }
   function exportFile() {
@@ -1916,11 +1935,69 @@
     if (!f) return;
     try { loadText(await f.text()); } catch (err) { toast('Non riesco a leggere il file. Riprova.'); }
   });
-  function savePhoto() {
-    draw();
-    const url = canvas.toDataURL('image/png'), bin = atob(url.split(',')[1]), u8 = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    download('sala-3d.png', new Blob([u8], { type: 'image/png' }));
+  /* foto della vista in alta qualità: disegnata fuori schermo più grande del necessario (supercampionamento),
+     con ombre di contatto, bagliore e riflessi, poi rimpicciolita alla misura scelta */
+  function photoDims(L) {
+    const ar = aspect();
+    return ar >= 1 ? [L, max(1, round(L / ar))] : [max(1, round(L * ar)), L];
+  }
+  function openPhoto() {
+    const opts = [['HD', 1920], ['4K', 3840]].filter(([, L]) => L <= eng.maxPhotoSize());
+    openModal(`<h2>Foto della sala</h2><p>Salva un'immagine nitida della vista che vedi adesso, con luci, ombre e riflessi. Prima sistema l'inquadratura, poi scegli la misura. La foto ha le stesse proporzioni dello schermo.</p>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap">${opts.map(([n, L]) => { const [w, h] = photoDims(L); return `<button type="button" class="primary" data-ph="${L}">${n} · ${w} × ${h}</button>`; }).join('')}</div>
+      <div class="row"><button type="button" data-close>Chiudi</button></div>`);
+    document.querySelectorAll('#modal-body [data-ph]').forEach(b => b.addEventListener('click', () => savePhoto(+b.dataset.ph)));
+  }
+  function photoPixels(rw, rh) {
+    const c = camMats(), draws = buildDraws(c.eye), night = lightMode === 'night';
+    setupLighting();
+    // più livelli di bagliore quando la foto è più grande dello schermo, così l'alone ha la stessa misura
+    const lv = clamp(5 + round(Math.log2(rw / max(1, canvas.width))), 5, 8), b = bloomFor(night);
+    return eng.photo(rw, rh, { draws, view: c.view, proj: c.proj, eye: c.eye, clear: night ? NIGHT_BG : clearCol, shadows: true, decals,
+      room: [S.room.W, S.room.D, 0, 0], bloom: Object.assign({}, b, { levels: lv, k: b.k * 5 / lv }) });
+  }
+  let photoBusy = false;
+  async function savePhoto(L) {
+    if (photoBusy) return; photoBusy = true;
+    closeModal(); toast('Preparo la foto…', 30000);
+    try {
+      await new Promise(r => setTimeout(r, 80));
+      const [ow, oh] = photoDims(L), coarse = window.matchMedia('(pointer: coarse)').matches;
+      const cap = min(eng.maxPhotoSize(), coarse ? 3072 : 4096);
+      let s = min(2, cap / max(ow, oh)), px = null, rw = 0, rh = 0;
+      for (let k = 0; k < 4 && !px; k++) {
+        rw = max(1, round(ow * s)); rh = max(1, round(oh * s));
+        try { px = photoPixels(rw, rh); } catch (e) { console.warn('Foto: riprovo più piccola', e); s *= 0.7; }
+      }
+      dirty = true;
+      if (!px) { toast('Questo dispositivo non ha memoria a sufficienza per questa misura. Prova HD.'); return; }
+      // righe capovolte (WebGL parte dal basso), poi rimpicciolita con filtro di qualità
+      const big = document.createElement('canvas'); big.width = rw; big.height = rh;
+      const bx = big.getContext('2d'), img = bx.createImageData(rw, rh), row = rw * 4;
+      for (let y = 0; y < rh; y++) img.data.set(px.subarray((rh - 1 - y) * row, (rh - y) * row), y * row);
+      for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+      bx.putImageData(img, 0, 0);
+      let out = big;
+      if (rw !== ow || rh !== oh) {
+        out = document.createElement('canvas'); out.width = ow; out.height = oh;
+        const ox = out.getContext('2d'); ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
+        ox.drawImage(big, 0, 0, ow, oh);
+      }
+      const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.94));
+      if (!blob) throw new Error('immagine vuota');
+      const name = `sala-3d-${new Date().toISOString().slice(0, 10)}-${L >= 3840 ? '4k' : 'hd'}.jpg`;
+      if (coarse && navigator.canShare) {
+        const f = new File([blob], name, { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [f] })) {
+          try { await navigator.share({ files: [f], title: 'Sala 3D' }); toast('Foto pronta.'); return; }
+          catch (e) { if (e && e.name === 'AbortError') { toast('Foto non salvata.'); return; } }
+        }
+      }
+      download(name, blob);
+      toast(`Foto salvata: ${ow} × ${oh}.`);
+    } catch (e) {
+      console.warn(e); toast('Non sono riuscito a fare la foto. Riprova.');
+    } finally { photoBusy = false; dirty = true; }
   }
 
   /* ---------------- aggiornamenti del programma ----------------
@@ -1986,5 +2063,5 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
     if (CFG.refresh) fetch(CFG.refresh, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.url && j.anon && (j.url !== CFG.url || j.anon !== CFG.anon)) { CFG.url = j.url; CFG.anon = j.anon; net.next = 0; } }).catch(() => { });
   }
-  window.__sala = { S, cam, net, av, placeOnWall, eng, setView, setTab, addItem, select, draw, snapshot, px(x, y, z) { const q = M4.tp(getVP(), [x, y, z]), rc = canvas.getBoundingClientRect(); return [rc.left + (q[0] * 0.5 + 0.5) * rc.width, rc.top + (0.5 - q[1] * 0.5) * rc.height]; } };
+  window.__sala = { S, cam, net, av, placeOnWall, eng, modelFor, setView, setTab, addItem, select, draw, snapshot, px(x, y, z) { const q = M4.tp(getVP(), [x, y, z]), rc = canvas.getBoundingClientRect(); return [rc.left + (q[0] * 0.5 + 0.5) * rc.width, rc.top + (0.5 - q[1] * 0.5) * rc.height]; } };
 })();
