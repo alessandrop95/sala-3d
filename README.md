@@ -66,6 +66,10 @@ Ogni finestra può avere una tenda nera (Sala → Finestre e portone, oppure "Te
 
 Pulsante Giorno / Sera sotto le viste. Di sera la sala è illuminata dagli oggetti della categoria Luci LED (strisce, barre a sospensione, chōchin, applique, andon, plafoniera): ogni attrezzo ha `light()` con punti `[x, y, z, intensità, raggio, filtro]`. Intensità (0–200%) e temperatura (2200–6500 K) si regolano con i cursori; le luci vicine si fondono finché sono al massimo 16 (limite dello shader). Tutto questo è una preferenza del dispositivo, non della sala.
 
+## Versioni della sala
+
+Più disposizioni della stessa sala, da scorrere con il pulsante delle versioni (sotto 3D / Pianta / Interno) o da Menu → Versioni della sala. Ogni versione è una sala a sé con il suo link (`?s=…`) e porta nei dati `grp`, il codice del gruppo (il codice della prima sala). L'elenco `{ versioni: [{ id, name }] }` sta in una riga a parte della stessa tabella, con codice `versioni` + gruppo: così non si perde se una pagina rimasta aperta con una versione vecchia del sito salva la sala senza `grp` (la prima sala ritrova comunque il suo elenco dal proprio codice). Nuova versione (copia della versione aperta o sala vuota, con le sole decorazioni dei muri), rinomina e "togli dall'elenco" sono in Modifica; togliere una versione non la cancella. Cambiare versione salva prima le modifiche in sospeso; una versione dell'elenco che non esiste più non viene ricreata.
+
 ## Foto in alta qualità
 
 Menu → Foto della sala in alta qualità: HD (lato lungo 1920 px) o 4K (3840 px), con le proporzioni dello schermo. La vista viene disegnata fuori schermo più grande del necessario (fino a 2×, entro 4096 px sui computer e 3072 sui telefoni), con ombre di contatto anche dove sullo schermo sono spente e più livelli di bagliore perché l'alone resti della stessa misura; poi viene rimpicciolita e salvata in JPEG (`Engine.photo`). Se manca memoria riprova più piccola. Sui telefoni si apre la condivisione, altrimenti scarica il file.

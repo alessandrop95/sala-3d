@@ -7,7 +7,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const snap = v => Math.round(v * 20) / 20;
   /* versione del programma: deve coincidere con version.json e con i ?v= in index.html */
-  const APP_VER = '2026-11-30b';
+  const APP_VER = '2026-12-02a';
   const CFG = Object.assign({ url: '', anon: '' }, window.SALA_CFG || {});
   const ROOM_RE = /^[a-z0-9]{10,40}$/;
   const newId = () => Math.floor(Math.random() * 9e15) + 1;
@@ -35,7 +35,7 @@
       { t: 'win', wall: 'B', u: 4.2, w: 7.4, sill: 1.1, h: 1.9 },
     ],
   };
-  const S = { room: null, nx: 0, nz: 0, cells: [], items: [], custom: [], sel: null, view: 'orbit', tab: 'cat', paint: 'g4', showRoof: true, cat: 'tutti', extra: [] };
+  const S = { room: null, nx: 0, nz: 0, cells: [], items: [], custom: [], sel: null, view: 'orbit', tab: 'cat', paint: 'g4', showRoof: true, cat: 'tutti', extra: [], grp: '' };
   const cam = { yaw: -0.62, pitch: 0.62, dist: 24, target: [5, 1, 6], walk: [5, 1.65, 9], wyaw: 0, wpitch: -0.05 };
   const FLOOR_BY = new Map(FLOORS.map(f => [f.id, f]));
   const DEF = new Map(CATALOG.map(d => [d.k, d]));
@@ -149,7 +149,9 @@
 
   /* ---------------- progetto: salva / carica ---------------- */
   function snapshot() {
-    return JSON.stringify({ v: 1, room: S.room, nx: S.nx, nz: S.nz, cells: S.cells, items: S.extra.length ? S.items.concat(S.extra) : S.items, custom: S.custom });
+    const o = { v: 1, room: S.room, nx: S.nx, nz: S.nz, cells: S.cells, items: S.extra.length ? S.items.concat(S.extra) : S.items, custom: S.custom };
+    if (S.grp) o.grp = S.grp;   // gruppo delle versioni a cui appartiene questa sala
+    return JSON.stringify(o);
   }
   const CUR_PATS = [['seigaiha', 'Seigaiha, onde (oro)'], ['asanoha', 'Asanoha, foglie di canapa (oro)'], ['sakura', 'Sakura, fiori di ciliegio'], ['tinta', 'Nera, senza fantasia']];
   function sanitizeRoom(r) {
@@ -190,6 +192,7 @@
       color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#7a8088', shape: c.shape === 'cyl' ? 'cyl' : 'box', wall: !!c.wall,
     }));
     syncCustomDefs();
+    S.grp = ROOM_RE.test(p.grp || '') ? p.grp : grpOf(net.id);
     S.room = sanitizeRoom(p.room);
     resizeFloor(+p.nx || 0, +p.nz || 0, Array.isArray(p.cells) ? p.cells : null);
     S.items = []; S.extra = []; const ids = new Set();
@@ -282,7 +285,9 @@
       nx = l.nx; nz = l.nz; cells = l.cells.map((v, i) => v !== b.cells[i] ? v : r.cells[i]);
     } else if (l.nx !== b.nx || l.nz !== b.nz) { nx = l.nx; nz = l.nz; cells = l.cells; }
     else { nx = r.nx; nz = r.nz; cells = r.cells; }
-    return { v: 1, room, nx, nz, cells, items: mergeList(b.items, l.items, r.items), custom: mergeList(b.custom, l.custom, r.custom) };
+    const o = { v: 1, room, nx, nz, cells, items: mergeList(b.items, l.items, r.items), custom: mergeList(b.custom, l.custom, r.custom) };
+    const g = l.grp || r.grp || b.grp; if (g) o.grp = g;
+    return o;
   }
   function validRemote(d) { return d && typeof d === 'object' && d.room && Array.isArray(d.items) && Array.isArray(d.cells); }
   function applyRemote(obj) {
@@ -311,13 +316,19 @@
     if (act) return;
     if (rows && rows.length) {
       if (!(net.rev && rows[0].rev === net.rev && net.base)) takeRemote(rows[0]);
+    } else if (net.noCreate) {
+      net.noCreate = false; vers.list = null;
+      toast('Questa versione non si trova più. Torno alla versione di prima.', 6000);
+      if (net.prev) { const back = net.prev; net.prev = ''; switchRoom(back); }
+      return;
     } else {
       const local = JSON.parse(snapshot()), c0 = net.chg;
       const r = await rpc('sala3d_save', { p_id: net.id, p_rev: 0, p_data: local });
       if (!(r > 0)) return;                       // creata da un altro nello stesso istante: si rilegge al prossimo giro
       net.rev = r; net.base = local; net.dirty = net.chg !== c0;
     }
-    net.ready = true; $('#veil').hidden = true; saveCache();
+    net.ready = true; net.noCreate = false; $('#veil').hidden = true; saveCache();
+    rememberGrp(); refreshVersions();
   }
   async function pushLocal() {
     const local = JSON.parse(snapshot()), c0 = net.chg;
@@ -392,11 +403,161 @@
     $('#btn-newroom').addEventListener('click', () => {
       closeModal(); saveCache();
       const keep = snapshot();
-      openRoom(newRoomId(), true); restore(keep);
+      openRoom(newRoomId(), true); restore(keep); S.grp = ''; vers.list = null; updVersBtn();
       undoSt.length = redoSt.length = 0; updHist(); saveCache(); syncTick(true);
       toast('Copia creata: ora lavori sulla nuova sala. Il link è in Menu, Condividi.', 6000);
     });
   }
+  /* ---------------- versioni della sala ----------------
+     Ogni versione è una sala a sé, con il suo link. Le versioni dello stesso gruppo sono elencate in una riga a parte
+     del database (codice 'versioni' + gruppo), così l'elenco non si perde se una pagina vecchia salva la sala.
+     Il gruppo nasce dalla prima sala: il suo codice è il codice del gruppo. */
+  const vers = { list: null, busy: false };
+  const versId = g => 'versioni' + g;
+  function grpOf(id) { try { return localStorage.getItem('sala3d.grp.' + id) || ''; } catch (e) { return ''; } }
+  function rememberGrp() { try { if (S.grp && net.id) localStorage.setItem('sala3d.grp.' + net.id, S.grp); } catch (e) { /* senza archivio locale */ } }
+  /* aspetta che le modifiche di questa sala siano salvate (o che non si possa) */
+  async function flushSave() {
+    for (let k = 0; k < 40; k++) {
+      if (!net.busy && !(net.dirty && net.ready)) return;
+      if (!net.busy) { await syncTick(true); if (net.next) return; } else await new Promise(r => setTimeout(r, 150));
+    }
+  }
+  async function readVersions(g) {
+    const rows = await rpc('sala3d_get', { p_id: versId(g), p_rev: 0 });
+    const row = rows && rows[0], list = row && row.data && Array.isArray(row.data.versioni) ? row.data.versioni : [];
+    return { rev: row ? row.rev : 0, list: list.filter(v => v && ROOM_RE.test(v.id)).map(v => ({ id: v.id, name: String(v.name || 'Versione').slice(0, 40) })) };
+  }
+  /* cambia l'elenco con fn(list) e lo salva; se un altro l'ha cambiato nel frattempo si rilegge e si riprova */
+  async function editVersions(g, fn) {
+    for (let k = 0; k < 4; k++) {
+      const cur = await readVersions(g), list = fn(cur.list.slice());
+      const r = await rpc('sala3d_save', { p_id: versId(g), p_rev: cur.rev, p_data: { v: 1, versioni: list } });
+      if (r > 0) { vers.list = list; updVersBtn(); return list; }
+    }
+    throw new Error('Elenco delle versioni occupato');
+  }
+  /* elenco del gruppo di questa sala; se la sala ha perso il gruppo (salvata da una pagina vecchia) ma è la prima
+     del gruppo, lo ritrova dal proprio codice */
+  async function groupList() {
+    const g = S.grp || net.id, r = await readVersions(g);
+    if (!S.grp && r.list.some(v => v.id === net.id)) { S.grp = g; rememberGrp(); }
+    return S.grp ? r.list : null;
+  }
+  async function refreshVersions() {
+    if (!CFG.url || !net.id) { vers.list = null; updVersBtn(); return; }
+    try { vers.list = await groupList(); } catch (e) { /* si riprova all'apertura dell'elenco */ }
+    updVersBtn();
+  }
+  function curVersion() { return vers.list && vers.list.find(v => v.id === net.id); }
+  function updVersBtn() {
+    const b = $('#btn-vers'); if (!b) return;
+    const c = curVersion(), n = vers.list ? vers.list.length : 0;
+    b.innerHTML = '<span aria-hidden="true">▤</span> ' + esc(c ? c.name : 'Versioni') + (n > 1 && c ? ` <small>${vers.list.indexOf(c) + 1}/${n}</small>` : '');
+    b.title = 'Versioni della sala: passa da una disposizione all’altra';
+  }
+  async function openVersions() {
+    openModal('<h2>Versioni della sala</h2><p class="muted">Leggo l’elenco…</p>');
+    if (CFG.url) { try { vers.list = await groupList(); } catch (e) { /* elenco dell'ultima lettura */ } }
+    updVersBtn(); if ($('#modal').hidden) return;
+    const list = vers.list && vers.list.length ? vers.list : [{ id: net.id, name: 'Versione 1' }];
+    openModal(`<h2>Versioni della sala</h2>
+      <p>Ogni versione è una disposizione diversa della stessa sala, con il suo link. Tocca una versione per aprirla.</p>
+      <div class="vlist">${list.map((v, i) => `<button type="button" class="vitem${v.id === net.id ? ' on' : ''}" data-vid="${esc(v.id)}"><b>${i + 1}</b><span>${esc(v.name)}</span>${v.id === net.id ? '<em>aperta</em>' : ''}</button>`).join('')}</div>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
+        <button type="button" id="v-new">Nuova versione</button>
+        <button type="button" id="v-ren">Rinomina questa</button>
+        ${list.length > 1 ? '<button type="button" id="v-del">Togli dall’elenco…</button>' : ''}
+      </div>
+      <div class="row"><button type="button" class="primary" data-close>Chiudi</button></div>`);
+    document.querySelectorAll('#modal-body [data-vid]').forEach(b => b.addEventListener('click', () => { closeModal(); switchRoom(b.dataset.vid); }));
+    $('#v-new').addEventListener('click', () => { if (needEdit('Per creare una versione')) return; newVersionForm(); });
+    $('#v-ren').addEventListener('click', () => { if (needEdit('Per rinominare la versione')) return; renameVersionForm(); });
+    const del = $('#v-del'); if (del) del.addEventListener('click', () => { if (needEdit('Per togliere una versione')) return; removeVersionForm(list); });
+  }
+  function newVersionForm() {
+    const n = (vers.list ? vers.list.length : 1) + 1;
+    openModal(`<h2>Nuova versione</h2>
+      <label class="field">Nome<input id="v-name" maxlength="40" value="Versione ${n}"></label>
+      <fieldset class="field"><legend>Parti da</legend>
+        <label><input type="radio" name="v-from" value="copy" checked> una copia di questa versione</label>
+        <label><input type="radio" name="v-from" value="empty"> la sala vuota (stessi muri, finestre e pavimento)</label></fieldset>
+      <div class="row"><button type="button" data-close>Annulla</button><button type="button" class="primary" id="v-make">Crea</button></div>`);
+    $('#v-make').addEventListener('click', async () => {
+      const name = ($('#v-name').value || '').trim() || `Versione ${n}`, from = (document.querySelector('[name=v-from]:checked') || {}).value;
+      const data = JSON.parse(snapshot());
+      if (from === 'empty') data.items = data.items.filter(i => i.k === DECAL);   // restano solo le decorazioni sui muri
+      closeModal();
+      try { await createVersion(name, data); } catch (e) { console.warn(e); toast('Non sono riuscito a creare la versione. Controlla la connessione e riprova.', 6000); }
+    });
+  }
+  /* crea una versione con i dati `data` (formato del file della sala) e la apre */
+  async function createVersion(name, data) {
+    if (!CFG.url) throw new Error('senza server');
+    if (vers.busy) return; vers.busy = true;
+    try {
+      await flushSave();
+      const g = S.grp || net.id, first = !S.grp;
+      if (first) { S.grp = g; rememberGrp(); changed(); await flushSave(); }
+      const id = newRoomId();
+      data = Object.assign({}, data, { v: 1, grp: g });
+      const r = await rpc('sala3d_save', { p_id: id, p_rev: 0, p_data: data });
+      if (!(r > 0)) throw new Error('codice già usato');
+      try { localStorage.setItem('sala3d.grp.' + id, g); } catch (e) { /* senza archivio locale */ }
+      await editVersions(g, list => {
+        if (!list.some(v => v.id === g)) list.unshift({ id: g, name: 'Versione 1' });
+        if (!list.some(v => v.id === net.id)) list.push({ id: net.id, name: 'Versione ' + (list.length + 1) });
+        list.push({ id, name: String(name).slice(0, 40) });
+        return list;
+      });
+      vers.busy = false;
+      await switchRoom(id);
+      toast(`«${name}» creata. Per tornare alle altre usa il pulsante delle versioni in alto.`, 6000);
+      return id;
+    } finally { vers.busy = false; }
+  }
+  function renameVersionForm() {
+    const c = curVersion();
+    openModal(`<h2>Rinomina questa versione</h2><label class="field">Nome<input id="v-name" maxlength="40" value="${esc(c ? c.name : 'Versione 1')}"></label>
+      <div class="row"><button type="button" data-close>Annulla</button><button type="button" class="primary" id="v-ok">Salva</button></div>`);
+    $('#v-ok').addEventListener('click', async () => {
+      const name = ($('#v-name').value || '').trim().slice(0, 40); if (!name) return;
+      closeModal();
+      try {
+        const g = S.grp || net.id;
+        if (!S.grp) { S.grp = g; rememberGrp(); changed(); }
+        await editVersions(g, list => { const v = list.find(x => x.id === net.id); if (v) v.name = name; else list.push({ id: net.id, name }); return list; });
+        toast('Nome salvato.');
+      } catch (e) { toast('Non sono riuscito a salvare il nome. Riprova.', 5000); }
+    });
+  }
+  function removeVersionForm(list) {
+    const others = list.filter(v => v.id !== net.id);
+    openModal(`<h2>Togli una versione dall'elenco</h2><p>La versione sparisce dall'elenco ma non viene cancellata: chi ha il suo link può ancora aprirla.</p>
+      <div class="vlist">${others.map(v => `<button type="button" class="vitem" data-rid="${esc(v.id)}"><span>${esc(v.name)}</span><em>togli</em></button>`).join('')}</div>
+      <div class="row"><button type="button" data-close>Annulla</button></div>`);
+    document.querySelectorAll('#modal-body [data-rid]').forEach(b => b.addEventListener('click', async () => {
+      closeModal();
+      try { await editVersions(S.grp, l => l.filter(v => v.id !== b.dataset.rid)); toast('Versione tolta dall’elenco.'); }
+      catch (e) { toast('Non ci sono riuscito. Riprova.', 5000); }
+    }));
+  }
+  /* apre un'altra sala (versione) al posto di questa */
+  async function switchRoom(id) {
+    if (!ROOM_RE.test(id) || id === net.id) return;
+    await flushSave();
+    saveCache();
+    const prev = net.id, keepList = vers.list;
+    select(null);
+    const cached = openRoom(id, false);
+    net.prev = prev; net.noCreate = true; vers.list = keepList;
+    undoSt.length = redoSt.length = 0; updHist();
+    if (!cached) $('#veil').hidden = false;
+    updVersBtn(); if (S.tab === 'list') renderList(); renderRoomPane();
+    dirty = true; ovDirty = true; envWanted();
+    await syncTick(true);
+  }
+  window.__versioni = { createVersion, switchRoom, readVersions, editVersions };
   function download(name, blob) {
     const a = document.createElement('a'), u = URL.createObjectURL(blob);
     a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -1764,6 +1925,7 @@
   $('#btn-meas').addEventListener('click', () => setMeasure(!meas.on));
   $('#btn-edit').addEventListener('click', () => setEditing(!editing));
   $('#btn-light').addEventListener('click', () => setLightMode(lightMode === 'night' ? 'day' : 'night'));
+  $('#btn-vers').addEventListener('click', openVersions);
   $('#lc-int').addEventListener('input', e => { leds.int = clamp(+e.target.value / 100, 0, 2); renderLedCtl(); saveLeds(); dirty = true; envWanted(); });
   $('#lc-k').addEventListener('input', e => { leds.K = clamp(+e.target.value, 2200, 6500); renderLedCtl(); saveLeds(); dirty = true; envWanted(); });
   $('#lc-hide').addEventListener('click', () => { const c = $('#light-ctl'); c.classList.toggle('mini'); $('#lc-hide').textContent = c.classList.contains('mini') ? 'Regola le luci' : 'Nascondi'; });
@@ -1813,7 +1975,7 @@
     const b = e.target.closest('[data-m]'); if (!b) return; closeMenu();
     const m = b.dataset.m;
     if (m === 'gfx') { try { localStorage.setItem('sala3d.gfx', gfx === 'hq' ? 'low' : 'hq'); } catch (e) { /* senza archivio resta com'è */ } doUpdate(); return; }
-    if (m === 'share') shareLink(); else if (m === 'copy') copyRoom(); else if (m === 'export') exportFile(); else if (m === 'photo') openPhoto();
+    if (m === 'share') shareLink(); else if (m === 'vers') openVersions(); else if (m === 'copy') copyRoom(); else if (m === 'export') exportFile(); else if (m === 'photo') openPhoto();
     else if ((m === 'clear' || m === 'example' || m === 'import') && needEdit()) return;
     else if (m === 'import') openImport();
     else if (m === 'clear') { pushHist(); S.items = []; S.sel = null; changed(); toast('Sala svuotata. Con Annulla torni indietro.'); }
@@ -1907,6 +2069,7 @@
       <li><b>Tastiera</b> In modifica: R ruota, D duplica, Canc elimina, Ctrl+Z annulla.</li>
       <li><b>Giorno e sera</b> Il pulsante sotto 3D / Pianta / Interno passa dalla luce del sole alla sera, con la sala illuminata solo da LED e lanterne (categoria Luci LED negli Attrezzi). Di sera compaiono due cursori: intensità dei LED (0–200%) e colore della luce, da calda (2200 K) a fredda (6500 K). Vale solo sul tuo dispositivo.</li>
       <li><b>Tende</b> In Sala, sotto Finestre e portone, metti una tenda nera alle finestre che vuoi. Poi toccala nella vista per aprirla o chiuderla (anche senza Modifica), oppure Menu, Apri / chiudi le tende.</li>
+      <li><b>Versioni</b> Il pulsante con il nome della versione, sotto 3D / Pianta / Interno, apre l'elenco delle disposizioni della sala: tocca una versione per vederla. Ognuna ha il suo link; in Modifica puoi crearne una nuova (copia di quella aperta o sala vuota) e rinominarla.</li>
       <li><b>Foto</b> Menu, Foto della sala in alta qualità: salva la vista attuale in HD o in 4K, nitida e con luci, ombre e riflessi.</li>
       <li><b>Sala</b> Correggi dimensioni, finestre e portone (quelle iniziali sono stimate dalle foto) e scegli il colore di ogni parete.</li>
       <li><b>Modelli 3D</b> Con la grafica realistica alcuni attrezzi e arredi usano modelli 3D veri presi da Sketchfab, con licenza CC BY 4.0. Autori: sousinho, carlaspalomo, plaggy, benchk, vulcanstrength, akio_illu, tboiston, AllQuad, carloakuma, EmanuelRestrepoVelez, duz_vr, aleksandarpaskas, Vermos, meicat, Don_Falcone, nebulousflynn, juyo, loichuet1, Bazsi1986. <a href="https://github.com/alessandrop95/sala-3d/blob/main/models/CREDITS.md" target="_blank" rel="noopener">Titoli e link ai modelli</a>.</li></ul>

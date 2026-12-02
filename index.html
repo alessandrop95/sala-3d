@@ -193,9 +193,24 @@ button.sb-ds:hover { border-color: var(--muted); }
 @media (pointer: coarse) and (max-width: 520px) { body.view-walk #selbar { left: 12px; } }
 
 /* giorno / sera */
-#btn-light { position: absolute; left: 0; top: 46px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 12px; font-weight: 600; font-size: 12.5px; color: var(--ink); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12); }
-body.night #btn-light { background: #1d2333; color: #f3d9a4; border-color: #39415a; }
-#btn-light span { font-size: 14px; }
+#pills { position: absolute; left: 0; top: 46px; display: flex; gap: 6px; max-width: calc(100vw - 40px); }
+#btn-light, #btn-vers { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 12px; font-weight: 600; font-size: 12.5px; color: var(--ink); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12); white-space: nowrap; }
+#btn-vers { overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+#btn-vers small { font: 600 11px var(--f-num); opacity: 0.65; }
+body.night #btn-light, body.night #btn-vers { background: #1d2333; color: #f3d9a4; border-color: #39415a; }
+#btn-light span, #btn-vers span { font-size: 14px; }
+.vlist { display: flex; flex-direction: column; gap: 6px; }
+.vitem { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--chip); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.vitem:hover { border-color: var(--muted); }
+.vitem.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.vitem b { font: 700 13px var(--f-num); color: var(--muted); min-width: 16px; }
+.vitem span { flex: 1; font-weight: 600; }
+.vitem em { font-style: normal; font-size: 12px; color: var(--accent); font-weight: 600; }
+#modal-body .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; border: 0; padding: 0; margin: 0; }
+#modal-body .field legend { padding: 0; margin-bottom: 6px; }
+#modal-body .field input:not([type=radio]) { border: 1px solid var(--line); border-radius: 8px; background: var(--chip); padding: 9px 10px; font: 400 15px var(--f-ui); }
+#modal-body .field label { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+#modal-body p.muted { color: var(--muted); }
 #light-ctl { position: absolute; left: 0; top: 84px; width: 210px; background: rgba(23, 27, 39, 0.9); color: #f1e6cf; border: 1px solid #39415a; border-radius: 12px; padding: 9px 11px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 #light-ctl[hidden] { display: none; }
 #light-ctl .lc-row { display: flex; justify-content: space-between; align-items: baseline; }
@@ -313,7 +328,7 @@ body:not(.editing) .view-note { display: block; }
         <button type="button" data-view="plan" aria-pressed="false">Pianta</button>
         <button type="button" data-view="walk" aria-pressed="false">Interno</button>
       </div>
-      <button type="button" id="btn-light" class="pill">Giorno</button>
+      <div id="pills"><button type="button" id="btn-light" class="pill">Giorno</button><button type="button" id="btn-vers" class="pill"><span aria-hidden="true">▤</span> Versioni</button></div>
       <div id="light-ctl" hidden>
         <div class="lc-row"><label for="lc-int">Intensità LED</label><output id="lc-int-o">100%</output></div>
         <input type="range" id="lc-int" min="0" max="200" step="5" value="100">
@@ -333,6 +348,7 @@ body:not(.editing) .view-note { display: block; }
     </div>
     <div id="menu" hidden>
       <button type="button" data-m="share">Condividi il link della sala</button>
+      <button type="button" data-m="vers">Versioni della sala</button>
       <button type="button" data-m="copy">Copia con nuovo link</button>
       <button type="button" data-m="export">Salva progetto su file</button>
       <button type="button" data-m="import">Carica progetto</button>
@@ -362,10 +378,10 @@ body:not(.editing) .view-note { display: block; }
 </div>
 <div id="modal" hidden><div id="modal-body" role="dialog" aria-modal="true"></div></div>
 <input type="file" id="file" accept=".json,application/json" hidden>
-<script src="config.js?v=2026-11-30b"></script>
-<script src="engine.js?v=2026-11-30b"></script>
-<script src="karateka.js?v=2026-11-30b"></script>
-<script src="catalog.js?v=2026-11-30b"></script>
-<script src="app.js?v=2026-11-30b"></script>
+<script src="config.js?v=2026-12-02a"></script>
+<script src="engine.js?v=2026-12-02a"></script>
+<script src="karateka.js?v=2026-12-02a"></script>
+<script src="catalog.js?v=2026-12-02a"></script>
+<script src="app.js?v=2026-12-02a"></script>
 </body>
 </html>

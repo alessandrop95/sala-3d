@@ -71,6 +71,17 @@ const CATALOG = [
     },
   },
   {
+    k: 'shojiled', name: 'Pannello shoji luminoso', cat: 'luci', w: 0.9, d: 0.06, h: 1.8, wall: true, elev: 0.3,
+    light: () => [[0, 0.9, 0.35, 1.0, 5, LPAPER]],
+    build(b) {
+      b.box(0, 0.9, -0.012, 0.86, 1.76, 0.008, '#fbf1dc', { e: 0.95 });
+      for (const sx of [-1, 1]) b.box(sx * 0.43, 0.9, 0, 0.04, 1.8, 0.04, '#3b2a1e', G3);
+      for (const y of [0.02, 1.78]) b.box(0, y, 0, 0.9, 0.04, 0.04, '#3b2a1e', G3);
+      for (let i = 1; i < 4; i++) b.box(-0.43 + i * 0.215, 0.9, 0.004, 0.012, 1.72, 0.018, '#3b2a1e');
+      for (let j = 1; j < 8; j++) b.box(0, 0.02 + j * 0.22, 0.004, 0.86, 0.012, 0.018, '#3b2a1e');
+    },
+  },
+  {
     k: 'applique', name: 'Applique andon a muro', cat: 'luci', w: 0.24, d: 0.14, h: 0.4, wall: true, elev: 1.9,
     light: () => [[0, 0.2, 0.22, 0.75, 4, LPAPER]],
     build(b) {
@@ -246,6 +257,49 @@ const CATALOG = [
     },
   },
   {
+    k: 'scaletta', name: 'Scaletta per agilità 4 m', cat: 'funzionale', w: 0.5, d: 4, h: 0.012,
+    build(b) {
+      for (const sx of [-1, 1]) b.box(sx * 0.24, 0.005, 0, 0.03, 0.01, 4, '#e3b51e', G3);
+      for (let i = 0; i < 11; i++) b.box(0, 0.007, -1.95 + i * 0.39, 0.46, 0.012, 0.035, '#e3b51e', G3);
+    },
+  },
+  {
+    k: 'ostacoli', name: 'Ostacolini per agilità (5)', cat: 'funzionale', w: 0.55, d: 2.6, h: 0.3,
+    build(b) {
+      for (let i = 0; i < 5; i++) {
+        const z = -1.2 + i * 0.6, c = '#ee7a1f';
+        for (const sx of [-1, 1]) { b.box(sx * 0.25, 0.15, z, 0.025, 0.3, 0.025, c, G3); b.box(sx * 0.25, 0.01, z, 0.035, 0.02, 0.24, c, G3); }
+        b.box(0, 0.29, z, 0.53, 0.025, 0.025, c, G3);
+      }
+    },
+  },
+  {
+    k: 'coni', name: 'Coni per agilità (quadrato 2 m)', cat: 'funzionale', w: 2.05, d: 2.05, h: 0.23,
+    build(b) {
+      const cols = ['#f05a1e', '#f2c21b', '#2f8fd6', '#3aa05a'];
+      [[-0.94, -0.94], [0.94, -0.94], [0.94, 0.94], [-0.94, 0.94]].forEach(([x, z], i) => {
+        b.box(x, 0.006, z, 0.17, 0.012, 0.17, cols[i], G3); b.cyl(x, 0.12, z, 0.07, 0.21, cols[i], { r2: 0.012, g: 0.3 });
+      });
+      for (let k = 0; k < 4; k++) b.cyl(0, 0.008 + k * 0.012, 0, 0.1, 0.012, cols[k], { r2: 0.08, g: 0.3 });
+    },
+  },
+  {
+    k: 'bosu', name: 'Semisfera da equilibrio', cat: 'funzionale', w: 0.64, d: 0.64, h: 0.24,
+    build(b) { b.cyl(0, 0.02, 0, 0.32, 0.04, K, G3); b.sph(0, 0.03, 0, 0.3, '#2f6fd0', { s: [1, 0.7, 1], g: 0.35 }); },
+  },
+  {
+    k: 'cordesalto', name: 'Corde per saltare (a parete)', cat: 'funzionale', w: 0.7, d: 0.1, h: 0.75, wall: true, elev: 1.1,
+    build(b) {
+      b.box(0, 0.7, -0.035, 0.7, 0.07, 0.03, WDK, G3);
+      const cols = [RD, K, BL, '#e3b51e'];
+      for (let i = 0; i < 4; i++) {
+        const x = -0.24 + i * 0.16, c = cols[i];
+        b.cyl(x, 0.7, 0.005, 0.009, 0.05, ST, { axis: 'z', g: 0.6 });
+        for (const sx of [-1, 1]) { b.tube([x + sx * 0.008, 0.69, 0.025], [x + sx * 0.03, 0.14, 0.03], 0.004, c); b.cyl(x + sx * 0.03, 0.08, 0.03, 0.013, 0.13, K, G3); }
+      }
+    },
+  },
+  {
     k: 'plyosoft', name: 'Plyo box morbido', cat: 'funzionale', w: 0.9, d: 0.75, h: 0.6,
     build(b) { b.box(0, 0.3, 0, 0.9, 0.6, 0.75, '#26272b'); b.box(0, 0.3, 0.376, 0.5, 0.2, 0.004, RD); b.box(0, 0.601, 0, 0.84, 0.004, 0.69, '#34363b'); },
   },
@@ -332,6 +386,35 @@ const CATALOG = [
   {
     k: 'saccoterra', name: 'Sacco autoportante', cat: 'marziali', w: 0.62, d: 0.62, h: 1.75,
     build(b) { b.cyl(0, 0.25, 0, 0.31, 0.5, '#1f2023', { r2: 0.24, seg: 22 }); b.cyl(0, 0.56, 0, 0.1, 0.14, '#1f2023'); b.cyl(0, 1.18, 0, 0.16, 1.14, '#b0352c', { seg: 20 }); },
+  },
+  {
+    k: 'hojoundo', name: 'Hojo undo: chishi, nigiri game, ishi sashi', cat: 'marziali', w: 1.4, d: 0.5, h: 0.72,
+    build(b) {
+      const stone = '#8f8a80', clay = '#6a3f26', wood = '#b8905a';
+      b.box(0, 0.05, 0, 1.4, 0.1, 0.5, WDK, G3);
+      for (const x of [-0.55, -0.32]) {   // nigiri game: giare di terracotta
+        b.sph(x, 0.22, 0, 0.1, clay, { s: [1, 1.15, 1], g: 0.45 });
+        b.cyl(x, 0.345, 0, 0.055, 0.05, clay, { g: 0.45 }); b.tor(x, 0.372, 0, 0.06, 0.012, clay, { g: 0.45 });
+      }
+      for (const x of [-0.1, 0.07]) { b.cyl(x, 0.155, 0, 0.075, 0.11, stone); b.cyl(x, 0.46, 0, 0.017, 0.5, wood, G3); }   // chishi
+      for (const x of [0.32, 0.54]) {   // ishi sashi: lucchetti di pietra
+        b.box(x, 0.16, 0, 0.16, 0.12, 0.09, stone);
+        b.tor(x, 0.22, 0, 0.045, 0.014, stone, { r: [-Math.PI / 2, 0, 0], a0: 0, a1: Math.PI });
+      }
+    },
+  },
+  {
+    k: 'colpitori', name: 'Colpitori e pao a parete', cat: 'marziali', w: 1.3, d: 0.2, h: 0.95, wall: true, elev: 0.75,
+    build(b) {
+      b.box(0, 0.88, -0.08, 1.3, 0.08, 0.04, WDK, G3);
+      for (let i = 0; i < 4; i++) {
+        const x = -0.48 + i * 0.32, c = i % 2 ? K : RD;
+        b.cyl(x, 0.88, -0.03, 0.01, 0.07, ST, { axis: 'z', g: 0.6 });
+        b.box(x, 0.48, 0.0, 0.29, 0.6, 0.1, c, G3);
+        b.box(x, 0.48, 0.052, 0.25, 0.05, 0.006, '#f2efe6');
+        for (const sx of [-1, 1]) b.tube([x + sx * 0.05, 0.87, -0.02], [x + sx * 0.08, 0.78, 0.0], 0.007, K);
+      }
+    },
   },
   {
     k: 'mookjong', name: 'Mook jong (uomo di legno)', cat: 'marziali', w: 1.0, d: 1.0, h: 1.6, model: 'models/mook-jong.glb',
@@ -509,6 +592,29 @@ const CATALOG = [
     },
   },
   {
+    k: 'tokonoma', name: 'Tokonoma (nicchia con rotolo e ikebana)', cat: 'giappone', w: 1.8, d: 0.6, h: 2.3, wall: true, elev: 0, fixElev: true,
+    light: () => [[0, 1.9, 0.35, 0.9, 3.5, LPAPER]],
+    build(b) {
+      const wood = '#4a3121';
+      b.box(0, 1.15, -0.285, 1.66, 2.2, 0.02, '#efe5cf', { e: 0.18 });
+      for (const sx of [-1, 1]) b.box(sx * 0.86, 1.15, 0, 0.1, 2.3, 0.6, wood, G3);
+      b.box(0, 2.21, 0, 1.82, 0.18, 0.6, wood, G3);
+      b.box(0, 2.11, 0.24, 1.62, 0.025, 0.04, '#f6e2b0', { e: 1 });
+      b.box(0, 0.075, 0, 1.64, 0.15, 0.58, '#2a1c13', { g: 0.6 });
+      b.box(0, 0.156, -0.01, 1.6, 0.012, 0.54, '#cdb48a', G3);
+      b.box(0, 1.25, -0.27, 0.56, 1.42, 0.006, '#6f5a3a');
+      b.box(0, 1.25, -0.266, 0.46, 1.22, 0.006, '#f1e8d2');
+      for (const y of [0.53, 1.97]) b.cyl(0, y, -0.262, 0.012, 0.62, '#2a1c12', { axis: 'x' });
+      b.tor(0, 1.42, -0.262, 0.15, 0.013, '#1b1c1f', { r: [-Math.PI / 2, 0, 0], a0: 0.5, a1: 2 * Math.PI - 0.2 });
+      b.box(0.02, 1.12, -0.262, 0.03, 0.12, 0.002, RD);
+      b.cyl(0.45, 0.2, 0.02, 0.12, 0.08, '#2b2d31', { g: 0.6 });
+      b.tube([0.45, 0.24, 0.02], [0.3, 0.8, -0.02], 0.008, '#4a3326'); b.tube([0.45, 0.24, 0.02], [0.6, 0.58, 0.06], 0.007, '#4a3326');
+      for (const [x, y, z] of [[0.3, 0.8, -0.02], [0.34, 0.7, 0], [0.6, 0.58, 0.06], [0.55, 0.5, 0.04], [0.38, 0.62, 0.01]]) b.sph(x, y, z, 0.035, '#eaa6b6', { s: [1, 0.75, 1] });
+      b.sph(-0.45, 0.19, 0.05, 0.08, '#8f8a80', { s: [1.4, 0.55, 1] });
+      b.cyl(-0.18, 0.18, 0.08, 0.035, 0.05, '#2b2d31', { g: 0.5 });
+    },
+  },
+  {
     k: 'byobuoro', name: 'Byōbu dorato a sei ante (crisantemi)', cat: 'giappone', w: 3.7, d: 0.2, h: 1.7, model: 'models/byobu-oro.glb',
     build(b) {
       const n = 6, pw = 0.62;
@@ -633,6 +739,7 @@ const FLOORS = [
   { id: 'tg', m: 2, name: 'Tatami grigio', th: 0.04, col: '#8a9098' },
   { id: 'tv', m: 2, name: 'Tatami verde', th: 0.04, col: '#3d8a4f' },
   { id: 'ty', m: 2, name: 'Tatami giallo', th: 0.04, col: '#dcb538' },
+  { id: 'tp', m: 2, name: 'Tatami naturale (paglia)', th: 0.04, col: '#bfae78' },
   { id: 'g4', m: 3, name: 'Gomma antitrauma 4 cm', th: 0.04, col: '#1c1d20' },
   { id: 'g2', m: 3, name: 'Gomma antitrauma 2 cm', th: 0.02, col: '#2c2e33' },
   { id: 'er', m: 9, name: 'Erba sintetica', th: 0.02, col: '#3f7d36' },
